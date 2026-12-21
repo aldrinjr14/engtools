@@ -35,6 +35,8 @@
   "familias": {
     "_comentario": "Escolhidas na janela. A última escolha fica salva em %APPDATA%/EngTools-usuario/eletrica.json."
   },
+  "_parametro_altura": "Parâmetro de instância da família que recebe a altura do ponto. Se a família não tiver, a altura vira o deslocamento do nível.",
+  "parametro_altura": "Altura do Ponto",
   "_rotacao": "rotacao_ajuste_graus: ângulo extra (graus) se as famílias não ficarem viradas para dentro do ambiente.",
   "rotacao_ajuste_graus": 0
 }

@@ -83,5 +83,46 @@ class TestClassificacao(unittest.TestCase):
         self.assertIsNone(m.classificar_ambiente(u"Bwcx", TERMOS))
 
 
+class TestCotas(unittest.TestCase):
+    def _tomada(self, x, y):
+        return m.Ponto("tomada", x, y, 0.3, 1)
+
+    def test_cadeia_na_parede(self):
+        a = amb([QUADRADO])
+        p1, p2 = self._tomada(1.0, 0.0), self._tomada(2.5, 0.0)
+        cotas = m.cotas_de_parede(a, [p2, p1])
+        valores = sorted(round(c.valor, 6) for c in cotas)
+        self.assertEqual(valores, [1.0, 1.5, 1.5])  # canto-p1, p1-p2, p2-canto
+        # Editar a cota canto-p1 para 0,60 move p1 para x = 0,60
+        c = [c for c in cotas if c.ponto is p1 and abs(c.valor - 1.0) < 1e-9][0]
+        self.assertAlmostEqual(c.nova_posicao(0.6)[0], 0.6)
+        # A última cota (p2 até o canto) move p2 a partir do canto final
+        c = [c for c in cotas if c.ponto is p2 and abs(c.fim[0] - 4.0) < 1e-9][0]
+        self.assertAlmostEqual(c.nova_posicao(0.5)[0], 3.5)
+
+    def test_cota_limitada_ao_comprimento(self):
+        a = amb([QUADRADO])
+        p1 = self._tomada(1.0, 0.0)
+        c = [c for c in m.cotas_de_parede(a, [p1]) if c.ini == (0.0, 0.0)][0]
+        self.assertAlmostEqual(c.nova_posicao(10.0)[0], 4.0)
+
+    def test_raio(self):
+        a = amb([QUADRADO])
+        self.assertAlmostEqual(m.raio_ate_contorno(a, (1.0, 1.0), (1.0, 0.0)), 3.0)
+        self.assertAlmostEqual(m.raio_ate_contorno(a, (1.0, 1.0), (0.0, -1.0)), 1.0)
+
+    def test_cotas_de_teto(self):
+        a = amb([QUADRADO])
+        lum = m.Ponto("lum_teto", 1.0, 2.0, 0.0, 1)
+        cotas = m.cotas_de_teto(a, lum)
+        self.assertEqual(len(cotas), 2)
+        cx = [c for c in cotas if abs(c.ini[1] - 2.0) < 1e-9][0]  # cota em X: parede x=0
+        self.assertAlmostEqual(cx.valor, 1.0)
+        self.assertAlmostEqual(cx.nova_posicao(2.0)[0], 2.0)
+        cy = [c for c in cotas if abs(c.ini[0] - 1.0) < 1e-9][0]  # cota em Y: parede y=3
+        self.assertAlmostEqual(cy.valor, 1.0)
+        self.assertAlmostEqual(cy.nova_posicao(0.5)[1], 2.5)
+
+
 if __name__ == "__main__":
     unittest.main()

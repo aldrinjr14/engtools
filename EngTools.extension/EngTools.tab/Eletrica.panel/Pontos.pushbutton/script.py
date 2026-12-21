@@ -41,13 +41,18 @@ except Exception:
     pass  # preferência é conveniência; não deve impedir a modelagem
 
 if janela.aprovado:
-    criados, erros = criacao.criar_pontos(doc, janela.pontos, dados)
+    criados, erros, avisos = criacao.criar_pontos(
+        doc, janela.pontos, dados, cfg.get("parametro_altura", criacao.PARAMETRO_ALTURA_PADRAO)
+    )
     mensagem = u"{0} ponto(s) criado(s). Use Ctrl+Z para desfazer, se precisar.".format(criados)
+    detalhes = []
     if erros:
-        forms.alert(
-            mensagem + u"\n\nAlguns pontos não foram criados:",
-            sub_msg=u"\n".join(erros[:20]),
-            title=TITULO,
-        )
+        detalhes.append(u"Alguns pontos não foram criados:")
+        detalhes.extend(erros[:20])
+    if avisos:
+        detalhes.append(u"Avisos:")
+        detalhes.extend(avisos)
+    if detalhes:
+        forms.alert(mensagem, sub_msg=u"\n".join(detalhes), title=TITULO)
     else:
         forms.alert(mensagem, title=TITULO)

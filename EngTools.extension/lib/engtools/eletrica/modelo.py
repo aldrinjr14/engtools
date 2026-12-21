@@ -173,6 +173,118 @@ def encaixar_na_parede(ambiente, p, ajuste_graus=0.0):
     return q, rotacao_para_dentro(n, ajuste_graus), info
 
 
+# Cotas ---------------------------------------------------------------------
+
+class Cota(object):
+    """Uma cota da pré-visualização, que pode ser editada.
+
+    ini, fim: extremos medidos (planta). valor: distância entre eles.
+    Ao editar, `ponto` se move para `ancora + direcao * novo_valor`
+    (o novo valor fica limitado a 0..maximo). `normal` diz para que lado
+    a linha de cota é afastada no desenho (vetor unitário na planta).
+    """
+
+    def __init__(self, ini, fim, ponto, ancora, direcao, maximo, normal, afastar=True):
+        self.ini = ini
+        self.fim = fim
+        self.ponto = ponto
+        self.ancora = ancora
+        self.direcao = direcao
+        self.maximo = maximo
+        self.normal = normal
+        self.afastar = afastar
+
+    @property
+    def valor(self):
+        return distancia(self.ini, self.fim)
+
+    def nova_posicao(self, novo_valor):
+        v = max(0.0, min(self.maximo, novo_valor))
+        return (self.ancora[0] + self.direcao[0] * v, self.ancora[1] + self.direcao[1] * v)
+
+
+def _unitario(a, b):
+    c = distancia(a, b)
+    return ((b[0] - a[0]) / c, (b[1] - a[1]) / c)
+
+
+def cotas_de_parede(ambiente, pontos):
+    """Cotas em cadeia ao longo de cada parede que tem pontos.
+
+    Para cada segmento do contorno: canto inicial -> ponto -> ponto -> canto final.
+    Editar uma cota move o ponto do fim dela; a última (até o canto final)
+    move o ponto do início dela. Assim o canto de referência nunca muda.
+    """
+    grupos = {}
+    for p in pontos:
+        if not p.de_parede:
+            continue
+        r = segmento_mais_proximo(ambiente, (p.x, p.y))
+        if r is None:
+            continue
+        q, a, b, loop = r
+        grupos.setdefault((a, b, loop), []).append((distancia(a, q), p))
+    cotas = []
+    for (a, b, loop), itens in grupos.items():
+        itens.sort(key=lambda it: it[0])
+        comp = distancia(a, b)
+        u = _unitario(a, b)
+        n = normal_interna(ambiente, a, b, loop)
+        estacoes = [(0.0, None)] + itens + [(comp, None)]
+
+        def pos(d):
+            return (a[0] + u[0] * d, a[1] + u[1] * d)
+
+        for k in range(len(estacoes) - 1):
+            d0, p0 = estacoes[k]
+            d1, p1 = estacoes[k + 1]
+            if p1 is not None:
+                cotas.append(Cota(pos(d0), pos(d1), p1, pos(d0), u, comp - d0, n))
+            elif p0 is not None:
+                cotas.append(Cota(pos(d0), pos(d1), p0, b, (-u[0], -u[1]), comp, n))
+    return cotas
+
+
+def raio_ate_contorno(ambiente, p, direcao):
+    """Distância de p até o contorno, andando na `direcao` (unitária). None se não bater."""
+    melhor = None
+    for a, b, _ in ambiente.segmentos():
+        ex = b[0] - a[0]
+        ey = b[1] - a[1]
+        den = direcao[0] * ey - direcao[1] * ex
+        if abs(den) < 1e-12:
+            continue
+        wx = a[0] - p[0]
+        wy = a[1] - p[1]
+        t = (wx * ey - wy * ex) / den          # ao longo do raio
+        s = (wx * direcao[1] - wy * direcao[0]) / den  # ao longo do segmento (0..1)
+        if t > 1e-9 and -1e-9 <= s <= 1 + 1e-9:
+            if melhor is None or t < melhor:
+                melhor = t
+    return melhor
+
+
+def cotas_de_teto(ambiente, ponto):
+    """Cotas de um ponto de teto até a parede mais próxima em X e em Y."""
+    p = (ponto.x, ponto.y)
+    cotas = []
+    for eixo in ((1.0, 0.0), (0.0, 1.0)):
+        menos = (-eixo[0], -eixo[1])
+        d_mais = raio_ate_contorno(ambiente, p, eixo)
+        d_menos = raio_ate_contorno(ambiente, p, menos)
+        if d_mais is None or d_menos is None:
+            continue
+        if d_mais <= d_menos:
+            ida, d = eixo, d_mais
+        else:
+            ida, d = menos, d_menos
+        parede = (p[0] + ida[0] * d, p[1] + ida[1] * d)
+        volta = (-ida[0], -ida[1])
+        normal = (-eixo[1], eixo[0])
+        cotas.append(Cota(parede, p, ponto, parede, volta, d_mais + d_menos, normal, afastar=False))
+    return cotas
+
+
 # Classificação de ambientes ------------------------------------------------
 
 _ACENTOS = {

@@ -44,7 +44,7 @@
                     <ComboBox x:Name="cb_nivel" Width="160"/>
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"
-                           Text="Clique na planta para inserir. Clique num ponto para selecionar e arraste para mover. Pontos de parede grudam no contorno mais próximo. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
+                           Text="Clique na planta para inserir. Arraste um ponto para mover. Para posicionar com precisão, clique no número de uma cota, digite o valor e tecle Enter. Pontos de parede grudam no contorno mais próximo. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
                 <Border BorderBrush="#CCCCCC" BorderThickness="1">
                     <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
                             MouseLeftButtonDown="canvas_down" MouseMove="canvas_move"
@@ -56,11 +56,7 @@
             <StackPanel Grid.Column="2" Margin="8,0,0,0">
                 <TextBlock Text="Ponto selecionado" FontWeight="Bold"/>
                 <TextBlock x:Name="txt_sel" Text="Nenhum" TextWrapping="Wrap" Margin="0,4,0,8"/>
-                <TextBlock Text="X (m, do canto inferior esquerdo do ambiente)" TextWrapping="Wrap"/>
-                <TextBox x:Name="tb_x" Margin="0,2,0,6"/>
-                <TextBlock Text="Y (m, do canto inferior esquerdo do ambiente)" TextWrapping="Wrap"/>
-                <TextBox x:Name="tb_y" Margin="0,2,0,6"/>
-                <TextBlock Text="Altura acima do nível (m)"/>
+                <TextBlock Text="Altura do ponto (m)"/>
                 <TextBox x:Name="tb_altura" Margin="0,2,0,6"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                     <Button Content="Baixo" Width="62" Margin="0,0,4,0" Click="baixo_click"/>
@@ -68,8 +64,8 @@
                     <Button Content="Alto" Width="62" Click="alto_click"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="Aplicar" Width="94" Margin="0,0,6,0" Click="aplicar_click"/>
-                    <Button Content="Excluir" Width="94" Click="excluir_click"/>
+                    <Button Content="Aplicar altura" Width="110" Margin="0,0,6,0" Click="aplicar_click"/>
+                    <Button Content="Excluir" Width="78" Click="excluir_click"/>
                 </StackPanel>
                 <TextBlock Text="Resumo" FontWeight="Bold" Margin="0,16,0,4"/>
                 <TextBlock x:Name="txt_resumo" TextWrapping="Wrap"/>

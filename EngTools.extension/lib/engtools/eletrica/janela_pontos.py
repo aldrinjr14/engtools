@@ -1,18 +1,23 @@
 # -*- coding: utf-8 -*-
 """Janela de pré-visualização da ferramenta Pontos (etapa 2a: planta).
 
+As posições são ajustadas pelas cotas da planta: clique no número de uma
+cota, digite o novo valor e tecle Enter (Esc cancela).
+
 Nada aqui mexe no modelo do Revit. A janela só monta a lista `self.pontos`.
 Se o usuário aprovar, o script do botão chama `criacao.criar_pontos`.
 """
+import math
 import os
 
 from engtools.dotnet import carregar
 
 carregar("PresentationFramework", "PresentationCore", "WindowsBase")
-from System.Windows import Point as WPoint, Visibility  # noqa: E402
-from System.Windows.Controls import Canvas  # noqa: E402
-from System.Windows.Media import Color, PointCollection, SolidColorBrush  # noqa: E402
-from System.Windows.Shapes import Ellipse, Polygon, Rectangle  # noqa: E402
+from System.Windows import Point as WPoint, Size, Visibility  # noqa: E402
+from System.Windows.Controls import Canvas, TextBlock, TextBox  # noqa: E402
+from System.Windows.Input import Cursors, Key  # noqa: E402
+from System.Windows.Media import Color, PointCollection, RotateTransform, SolidColorBrush  # noqa: E402
+from System.Windows.Shapes import Ellipse, Line, Polygon, Rectangle  # noqa: E402
 
 from pyrevit import forms  # noqa: E402
 
@@ -28,6 +33,9 @@ CORES = {
 }
 RAIO = 6.0          # raio do ponto na tela (pixels)
 TOL_CLIQUE = 9.0    # distância para considerar que o clique pegou um ponto
+TOL_COTA = 14.0     # distância para considerar que o clique pegou o número de uma cota
+AFASTAMENTO_COTA = 18.0  # pixels entre a parede e a linha de cota
+COR_COTA = (20, 70, 150)
 AREAS = ("molhada", "seca", None)
 NOMES_AREA = (u"Molhada", u"Seca", u"Não definido")
 
@@ -57,6 +65,9 @@ class JanelaPontos(forms.WPFWindow):
         self.arrastando = False
         self.transf = None
         self._carregando = False
+        self.cotas_tela = []   # [(x, y, cota)] posição do número de cada cota na tela
+        self.editor = None     # caixa de texto aberta sobre uma cota
+        self.cota_editada = None
         self.alturas = cfg.get("alturas_parede", {"baixo": 0.30, "medio": 1.10, "alto": 2.10})
         self.ajuste = float(cfg.get("rotacao_ajuste_graus", 0.0))
 
@@ -167,8 +178,127 @@ class JanelaPontos(forms.WPFWindow):
 
     # Desenho ---------------------------------------------------------------
 
+    def _linha(self, a, b, espessura=1.0, rgb=COR_COTA):
+        ln = Line()
+        ln.X1, ln.Y1, ln.X2, ln.Y2 = a[0], a[1], b[0], b[1]
+        ln.Stroke = _pincel(rgb)
+        ln.StrokeThickness = espessura
+        self.canvas.Children.Add(ln)
+
+    def _desenhar_cota(self, cota):
+        a = self.transf.para_tela(cota.ini)
+        b = self.transf.para_tela(cota.fim)
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        comp = math.hypot(dx, dy)
+        if comp < 3:
+            return
+        ux, uy = dx / comp, dy / comp
+        nx, ny = cota.normal[0], -cota.normal[1]  # na tela o Y é invertido
+        off = AFASTAMENTO_COTA if cota.afastar else 0.0
+        a2 = (a[0] + nx * off, a[1] + ny * off)
+        b2 = (b[0] + nx * off, b[1] + ny * off)
+        if cota.afastar:  # linhas de chamada da parede até a linha de cota
+            self._linha(a, (a2[0] + nx * 4, a2[1] + ny * 4), 0.6)
+            self._linha(b, (b2[0] + nx * 4, b2[1] + ny * 4), 0.6)
+        self._linha(a2, b2, 0.8)
+        tx, ty = (ux + nx) * 3.5, (uy + ny) * 3.5  # traço inclinado nas pontas
+        for q in (a2, b2):
+            self._linha((q[0] - tx, q[1] - ty), (q[0] + tx, q[1] + ty), 1.4)
+
+        tb = TextBlock()
+        tb.Text = _fmt(cota.valor)
+        tb.FontSize = 11
+        tb.Foreground = _pincel(COR_COTA)
+        tb.Background = _pincel((255, 255, 255))
+        tb.Cursor = Cursors.Hand
+        tb.ToolTip = u"Clique para editar"
+        tb.Measure(Size(1e4, 1e4))
+        w, h = tb.DesiredSize.Width, tb.DesiredSize.Height
+        cx = (a2[0] + b2[0]) / 2.0 + nx * 9
+        cy = (a2[1] + b2[1]) / 2.0 + ny * 9
+        ang = math.degrees(math.atan2(uy, ux))
+        if ang > 90:
+            ang -= 180
+        elif ang <= -90:
+            ang += 180
+        tb.RenderTransform = RotateTransform(ang, w / 2.0, h / 2.0)
+        Canvas.SetLeft(tb, cx - w / 2.0)
+        Canvas.SetTop(tb, cy - h / 2.0)
+        self.canvas.Children.Add(tb)
+        self.cotas_tela.append((cx, cy, cota))
+
+    def _desenhar_cotas(self):
+        pts = self._pontos_do_ambiente()
+        cotas = m.cotas_de_parede(self.amb, pts)
+        for p in pts:
+            if not p.de_parede:
+                cotas.extend(m.cotas_de_teto(self.amb, p))
+        for cota in cotas:
+            self._desenhar_cota(cota)
+
+    def _cota_na_tela(self, s):
+        for cx, cy, cota in self.cotas_tela:
+            if (cx - s[0]) ** 2 + (cy - s[1]) ** 2 <= TOL_COTA ** 2:
+                return cx, cy, cota
+        return None
+
+    # Edição de cota --------------------------------------------------------
+
+    def _abrir_editor(self, cx, cy, cota):
+        tb = TextBox()
+        tb.Width = 64
+        tb.Text = _fmt(cota.valor)
+        Canvas.SetLeft(tb, cx - 32)
+        Canvas.SetTop(tb, cy - 11)
+        tb.KeyDown += self._editor_tecla
+        tb.LostKeyboardFocus += self._editor_saiu
+        self.editor = tb
+        self.cota_editada = cota
+        self.canvas.Children.Add(tb)
+        tb.Focus()
+        tb.SelectAll()
+        self._status(u"Digite o novo valor da cota (m) e tecle Enter. Esc cancela.")
+
+    def _fechar_editor(self):
+        tb = self.editor
+        self.editor = None
+        self.cota_editada = None
+        if tb is not None and self.canvas.Children.Contains(tb):
+            self.canvas.Children.Remove(tb)
+
+    def _editor_tecla(self, sender, e):
+        if e.Key == Key.Escape:
+            self._fechar_editor()
+            self._status(u"")
+            e.Handled = True
+        elif e.Key == Key.Enter or e.Key == Key.Return:
+            cota = self.cota_editada
+            try:
+                valor = _num(sender.Text)
+            except ValueError:
+                self._status(u"Valor inválido. Use números, ex.: 1,25")
+                e.Handled = True
+                return
+            self._fechar_editor()
+            if cota is not None:
+                self._mover(cota.ponto, cota.nova_posicao(valor))
+                self.sel = cota.ponto
+                if valor > cota.maximo + 1e-9:
+                    self._status(u"A cota foi limitada a {0} m (fim do ambiente).".format(_fmt(cota.maximo)))
+                else:
+                    self._status(u"")
+            self._atualizar_tudo()
+            e.Handled = True
+
+    def _editor_saiu(self, sender, e):
+        if self.editor is sender:
+            self._fechar_editor()
+
     def _redesenhar(self):
         c = self.canvas
+        self.editor = None
+        self.cota_editada = None
+        self.cotas_tela = []
         c.Children.Clear()
         if self.amb is None or c.ActualWidth < 20 or c.ActualHeight < 20:
             return
@@ -215,15 +345,14 @@ class JanelaPontos(forms.WPFWindow):
             Canvas.SetTop(e, s[1] - raio)
             c.Children.Add(e)
 
+        self._desenhar_cotas()
+
     def _mostrar_selecao(self):
         p = self.sel
         if p is None or self.amb is None:
             self.txt_sel.Text = u"Nenhum"
-            self.tb_x.Text = self.tb_y.Text = self.tb_altura.Text = u""
+            self.tb_altura.Text = u""
             return
-        xmin, ymin = self.amb.limites()[:2]
-        self.tb_x.Text = _fmt(p.x - xmin)
-        self.tb_y.Text = _fmt(p.y - ymin)
         self.tb_altura.Text = _fmt(p.altura)
         linhas = [m.NOMES_TIPO[p.tipo], self._nome_familia(p)]
         if p.de_parede:
@@ -322,6 +451,13 @@ class JanelaPontos(forms.WPFWindow):
             return
         pos = e.GetPosition(self.canvas)
         s = (pos.X, pos.Y)
+        if self.editor is not None:
+            self._fechar_editor()
+        alvo = self._cota_na_tela(s)
+        if alvo is not None:
+            self._abrir_editor(*alvo)
+            e.Handled = True
+            return
         p = self._ponto_na_tela(s)
         if p is not None:
             self.sel = p
@@ -351,14 +487,10 @@ class JanelaPontos(forms.WPFWindow):
         if p is None:
             return
         try:
-            x = _num(self.tb_x.Text)
-            y = _num(self.tb_y.Text)
             h = _num(self.tb_altura.Text)
         except ValueError:
-            self._status(u"Valores inválidos. Use números, ex.: 1,25")
+            self._status(u"Altura inválida. Use números, ex.: 1,10")
             return
-        xmin, ymin = self.amb.limites()[:2]
-        self._mover(p, (xmin + x, ymin + y))
         p.altura = h
         self._status(u"")
         self._atualizar_tudo()
