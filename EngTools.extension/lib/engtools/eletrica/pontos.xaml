@@ -1,0 +1,79 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EngTools | Elétrica | Pontos (pré-visualização)"
+        Width="1200" Height="760" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <DockPanel Margin="8">
+
+        <!-- Rodapé: status e botões finais -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Cancelar" Width="100" Margin="4,0" Click="cancelar_click"/>
+                <Button Content="Aprovar e modelar" Width="160" Margin="4,0" FontWeight="Bold" Click="aprovar_click"/>
+            </StackPanel>
+            <TextBlock x:Name="txt_status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#B04000"/>
+        </DockPanel>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="240"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="260"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Esquerda: ambientes -->
+            <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                <TextBlock DockPanel.Dock="Top" Text="Ambientes" FontWeight="Bold" Margin="0,0,0,4"/>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBlock Text="Tipo do ambiente" FontWeight="Bold"/>
+                    <ComboBox x:Name="cb_tipo_area" Margin="0,4,0,0" SelectionChanged="tipo_area_changed"/>
+                    <TextBlock Text="Quadros neste ambiente" FontWeight="Bold" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="txt_quadros" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+                <ListBox x:Name="lst_ambientes" SelectionChanged="ambiente_changed"/>
+            </DockPanel>
+
+            <!-- Centro: barra de inserção e planta -->
+            <DockPanel Grid.Column="1">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <TextBlock Text="Inserir:" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="cb_tipo" Width="150" SelectionChanged="tipo_changed"/>
+                    <TextBlock Text="Família:" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                    <ComboBox x:Name="cb_familia" Width="280" SelectionChanged="familia_changed"/>
+                    <TextBlock x:Name="lbl_nivel" Text="Nível do forro:" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                    <ComboBox x:Name="cb_nivel" Width="160"/>
+                </WrapPanel>
+                <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"
+                           Text="Clique na planta para inserir. Clique num ponto para selecionar e arraste para mover. Pontos de parede grudam no contorno mais próximo. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
+                <Border BorderBrush="#CCCCCC" BorderThickness="1">
+                    <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
+                            MouseLeftButtonDown="canvas_down" MouseMove="canvas_move"
+                            MouseLeftButtonUp="canvas_up" SizeChanged="canvas_size"/>
+                </Border>
+            </DockPanel>
+
+            <!-- Direita: ponto selecionado e resumo -->
+            <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                <TextBlock Text="Ponto selecionado" FontWeight="Bold"/>
+                <TextBlock x:Name="txt_sel" Text="Nenhum" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                <TextBlock Text="X (m, do canto inferior esquerdo do ambiente)" TextWrapping="Wrap"/>
+                <TextBox x:Name="tb_x" Margin="0,2,0,6"/>
+                <TextBlock Text="Y (m, do canto inferior esquerdo do ambiente)" TextWrapping="Wrap"/>
+                <TextBox x:Name="tb_y" Margin="0,2,0,6"/>
+                <TextBlock Text="Altura acima do nível (m)"/>
+                <TextBox x:Name="tb_altura" Margin="0,2,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <Button Content="Baixo" Width="62" Margin="0,0,4,0" Click="baixo_click"/>
+                    <Button Content="Médio" Width="62" Margin="0,0,4,0" Click="medio_click"/>
+                    <Button Content="Alto" Width="62" Click="alto_click"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Aplicar" Width="94" Margin="0,0,6,0" Click="aplicar_click"/>
+                    <Button Content="Excluir" Width="94" Click="excluir_click"/>
+                </StackPanel>
+                <TextBlock Text="Resumo" FontWeight="Bold" Margin="0,16,0,4"/>
+                <TextBlock x:Name="txt_resumo" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</Window>

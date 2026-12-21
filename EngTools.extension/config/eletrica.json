@@ -1,9 +1,9 @@
 {
   "_comentario": "Padrões da ferramenta Elétrica. Valores em metros. Tudo aqui pode ser alterado dentro do plugin.",
   "alturas_parede": {
-    "baixo": 0.30,
-    "medio": 1.10,
-    "alto": 2.10
+    "baixo": 0.3,
+    "medio": 1.1,
+    "alto": 2.1
   },
   "conduite": {
     "diametro_padrao_pol": "3/4",
@@ -11,14 +11,30 @@
   },
   "tipos_ambiente": {
     "_comentario": "Sugestão pelo nome do ambiente. O usuário sempre pode trocar o tipo.",
-    "molhada": ["BWC", "WC", "Banheiro", "Lavabo", "Cozinha", "Copa", "Á. Serviço", "A. Serviço", "Área de Serviço", "Lavanderia"],
-    "seca": ["Quarto", "Suíte", "Sala", "Escritório", "Circulação", "Varanda"]
+    "molhada": [
+      "BWC",
+      "WC",
+      "Banheiro",
+      "Lavabo",
+      "Cozinha",
+      "Copa",
+      "Á. Serviço",
+      "A. Serviço",
+      "Área de Serviço",
+      "Lavanderia"
+    ],
+    "seca": [
+      "Quarto",
+      "Suíte",
+      "Sala",
+      "Escritório",
+      "Circulação",
+      "Varanda"
+    ]
   },
   "familias": {
-    "_comentario": "Nomes dos tipos de família no template. Preencher na etapa 2.",
-    "tomada": "",
-    "logica": "",
-    "luminaria_teto": "",
-    "luminaria_parede": ""
-  }
+    "_comentario": "Escolhidas na janela. A última escolha fica salva em %APPDATA%/EngTools-usuario/eletrica.json."
+  },
+  "_rotacao": "rotacao_ajuste_graus: ângulo extra (graus) se as famílias não ficarem viradas para dentro do ambiente.",
+  "rotacao_ajuste_graus": 0
 }
