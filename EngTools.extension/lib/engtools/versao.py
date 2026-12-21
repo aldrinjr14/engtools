@@ -31,7 +31,9 @@ def versao_local():
 
 def versao_remota():
     """Baixa o arquivo VERSION do GitHub. Retorna None se não houver internet."""
-    # WebClient é do .NET e funciona no IronPython do pyRevit.
+    # WebClient é do .NET. No .NET 8 (Revit 2026) fica num assembly separado.
+    from engtools.dotnet import carregar
+    carregar("System.Net.WebClient", "System.Net", "System")
     from System.Net import WebClient
     cliente = WebClient()
     try:

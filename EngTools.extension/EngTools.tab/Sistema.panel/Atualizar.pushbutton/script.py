@@ -11,6 +11,10 @@ import os
 import shutil
 import tempfile
 
+from engtools.dotnet import carregar
+
+# No .NET 8 (Revit 2026), Process fica num assembly separado.
+carregar("System.Diagnostics.Process", "System.ComponentModel.Primitives", "System")
 from System.Diagnostics import Process, ProcessStartInfo
 from pyrevit import forms
 
