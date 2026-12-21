@@ -124,5 +124,49 @@ class TestCotas(unittest.TestCase):
         self.assertAlmostEqual(cy.nova_posicao(0.5)[1], 2.5)
 
 
+class TestVistaParede(unittest.TestCase):
+    def setUp(self):
+        self.a = amb([QUADRADO])
+        self.porta = m.Abertura("porta", (2.0, -0.07), (1.0, 0.0), 0.8, 0.0, 2.1)
+        self.janela_lateral = m.Abertura("janela", (4.07, 1.5), (0.0, 1.0), 1.0, 1.1, 1.0)
+        # Parede de baixo, (0,0) -> (4,0); quem está dentro olha para o sul.
+        self.vista = m.VistaParede(self.a, (0.0, 0.0), (4.0, 0.0), 0, 2.8)
+
+    def test_quem_olha_de_dentro_ve_a_parede_espelhada(self):
+        self.assertTrue(self.vista.invertida)
+        self.assertAlmostEqual(self.vista.s_de((1.0, 0.0)), 3.0)
+        q = self.vista.ponto_de(3.0)
+        self.assertAlmostEqual(q[0], 1.0)
+
+    def test_aberturas_da_parede(self):
+        faixas = self.vista.faixas([self.porta, self.janela_lateral])
+        self.assertEqual(len(faixas), 1)  # a janela é de outra parede
+        s0, s1, ab = faixas[0]
+        self.assertAlmostEqual(s0, 1.6)
+        self.assertAlmostEqual(s1, 2.4)
+        self.assertIs(ab, self.porta)
+
+    def test_ponto_sobre_porta(self):
+        faixas = m.aberturas_no_segmento((0.0, 0.0), (4.0, 0.0), [self.porta])
+        self.assertIs(m.ponto_em_abertura(2.0, 0.3, faixas), self.porta)
+        self.assertIsNone(m.ponto_em_abertura(3.0, 0.3, faixas))
+        self.assertIsNone(m.ponto_em_abertura(2.0, 2.5, faixas))
+
+    def test_cotas_da_vista(self):
+        tomada = m.Ponto("tomada", 1.0, 0.0, 0.3, 1)
+        outra_parede = m.Ponto("tomada", 4.0, 1.0, 0.3, 1)
+        cotas = self.vista.cotas([tomada, outra_parede], [self.porta])
+        horizontais = [c for c in cotas if c.eixo == "h"]
+        verticais = [c for c in cotas if c.eixo == "v"]
+        self.assertEqual(len(horizontais), 4)  # canto-porta, porta, porta-tomada, tomada-canto
+        self.assertEqual(len([c for c in horizontais if not c.editavel]), 2)
+        self.assertEqual(len(verticais), 1)
+        # Tomada a 0,15 m da borda da porta
+        c = [c for c in horizontais if c.editavel and abs(c.ini[0] - 2.4) < 1e-9][0]
+        self.assertAlmostEqual(c.nova_posicao(0.15)[0], 2.55)
+        # Altura editada pela cota vertical
+        self.assertAlmostEqual(verticais[0].nova_posicao(1.1)[1], 1.1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,24 @@ class Ponto(object):
         return self.tipo in TIPOS_PAREDE
 
 
+class Abertura(object):
+    """Porta ou janela, lida do modelo ou de um vínculo.
+
+    centro: ponto de inserção (x, y), no eixo da parede. direcao: vetor ao longo
+    da parede. largura, peitoril e altura em metros (peitoril acima do piso).
+    """
+
+    def __init__(self, tipo, centro, direcao, largura, peitoril, altura, nome=u""):
+        self.tipo = tipo  # "porta" ou "janela"
+        self.centro = centro
+        c = math.hypot(direcao[0], direcao[1]) or 1.0
+        self.direcao = (direcao[0] / c, direcao[1] / c)
+        self.largura = largura
+        self.peitoril = peitoril
+        self.altura = altura
+        self.nome = nome
+
+
 class Ambiente(object):
     """Um ambiente (Room) lido do Revit.
 
@@ -47,8 +65,9 @@ class Ambiente(object):
     fechado implicitamente (o último ponto liga no primeiro).
     """
 
-    def __init__(self, id, nome, numero, nivel_id, nivel_nome, loops):
+    def __init__(self, id, nome, numero, nivel_id, nivel_nome, loops, altura=None):
         self.id = id
+        self.altura = altura  # pé-direito em metros (None se o Revit não informar)
         self.nome = nome
         self.numero = numero
         self.nivel_id = nivel_id
@@ -184,7 +203,8 @@ class Cota(object):
     a linha de cota é afastada no desenho (vetor unitário na planta).
     """
 
-    def __init__(self, ini, fim, ponto, ancora, direcao, maximo, normal, afastar=True):
+    def __init__(self, ini, fim, ponto, ancora, direcao, maximo, normal, afastar=True, eixo="h"):
+        self.eixo = eixo  # "h" = posição ao longo; "v" = altura (vista por parede)
         self.ini = ini
         self.fim = fim
         self.ponto = ponto
@@ -193,6 +213,10 @@ class Cota(object):
         self.maximo = maximo
         self.normal = normal
         self.afastar = afastar
+
+    @property
+    def editavel(self):
+        return self.ponto is not None
 
     @property
     def valor(self):
@@ -208,12 +232,40 @@ def _unitario(a, b):
     return ((b[0] - a[0]) / c, (b[1] - a[1]) / c)
 
 
+def cotas_em_cadeia(a, b, estacoes, normal):
+    """Cota em cadeia de a até b passando pelas estações.
+
+    estacoes: [(distancia_de_a, ponto_ou_None)]; None = referência fixa
+    (ex.: borda de porta). Editar uma cota move o ponto do fim dela, a partir
+    da estação anterior; se o fim for fixo, move o ponto do início, a partir do
+    fim. Entre duas referências fixas a cota é só informativa.
+    """
+    comp = distancia(a, b)
+    if comp < 1e-9:
+        return []
+    u = _unitario(a, b)
+    est = [(0.0, None)] + sorted(estacoes, key=lambda e: e[0]) + [(comp, None)]
+
+    def pos(d):
+        return (a[0] + u[0] * d, a[1] + u[1] * d)
+
+    cotas = []
+    for k in range(len(est) - 1):
+        d0, p0 = est[k]
+        d1, p1 = est[k + 1]
+        if p1 is not None:
+            cotas.append(Cota(pos(d0), pos(d1), p1, pos(d0), u, comp - d0, normal))
+        elif p0 is not None:
+            cotas.append(Cota(pos(d0), pos(d1), p0, pos(d1), (-u[0], -u[1]), d1, normal))
+        else:
+            cotas.append(Cota(pos(d0), pos(d1), None, pos(d0), u, 0.0, normal))
+    return cotas
+
+
 def cotas_de_parede(ambiente, pontos):
-    """Cotas em cadeia ao longo de cada parede que tem pontos.
+    """Cotas em cadeia (planta) ao longo de cada parede que tem pontos.
 
     Para cada segmento do contorno: canto inicial -> ponto -> ponto -> canto final.
-    Editar uma cota move o ponto do fim dela; a última (até o canto final)
-    move o ponto do início dela. Assim o canto de referência nunca muda.
     """
     grupos = {}
     for p in pontos:
@@ -226,22 +278,7 @@ def cotas_de_parede(ambiente, pontos):
         grupos.setdefault((a, b, loop), []).append((distancia(a, q), p))
     cotas = []
     for (a, b, loop), itens in grupos.items():
-        itens.sort(key=lambda it: it[0])
-        comp = distancia(a, b)
-        u = _unitario(a, b)
-        n = normal_interna(ambiente, a, b, loop)
-        estacoes = [(0.0, None)] + itens + [(comp, None)]
-
-        def pos(d):
-            return (a[0] + u[0] * d, a[1] + u[1] * d)
-
-        for k in range(len(estacoes) - 1):
-            d0, p0 = estacoes[k]
-            d1, p1 = estacoes[k + 1]
-            if p1 is not None:
-                cotas.append(Cota(pos(d0), pos(d1), p1, pos(d0), u, comp - d0, n))
-            elif p0 is not None:
-                cotas.append(Cota(pos(d0), pos(d1), p0, b, (-u[0], -u[1]), comp, n))
+        cotas.extend(cotas_em_cadeia(a, b, itens, normal_interna(ambiente, a, b, loop)))
     return cotas
 
 
@@ -283,6 +320,111 @@ def cotas_de_teto(ambiente, ponto):
         normal = (-eixo[1], eixo[0])
         cotas.append(Cota(parede, p, ponto, parede, volta, d_mais + d_menos, normal, afastar=False))
     return cotas
+
+
+# Vista por parede ----------------------------------------------------------
+
+TOLERANCIA_ABERTURA = 0.35  # distância máxima (m) do eixo da porta/janela até a face do ambiente
+
+
+def aberturas_no_segmento(a, b, aberturas, tolerancia=TOLERANCIA_ABERTURA):
+    """Portas e janelas que ficam no segmento ab.
+
+    Retorna [(d_inicio, d_fim, abertura)], distâncias medidas a partir de a,
+    já recortadas ao comprimento do segmento.
+    """
+    comp = distancia(a, b)
+    if comp < 1e-9:
+        return []
+    u = _unitario(a, b)
+    saida = []
+    for ab in aberturas:
+        if abs(ab.direcao[0] * u[0] + ab.direcao[1] * u[1]) < 0.9:
+            continue  # não é paralela a esta parede
+        wx = ab.centro[0] - a[0]
+        wy = ab.centro[1] - a[1]
+        ao_longo = wx * u[0] + wy * u[1]
+        afastamento = abs(-wx * u[1] + wy * u[0])
+        if afastamento > tolerancia:
+            continue
+        d0 = max(0.0, ao_longo - ab.largura / 2.0)
+        d1 = min(comp, ao_longo + ab.largura / 2.0)
+        if d1 - d0 > 1e-6:
+            saida.append((d0, d1, ab))
+    saida.sort(key=lambda f: f[0])
+    return saida
+
+
+def ponto_em_abertura(d, altura, faixas, folga=0.05):
+    """A abertura onde o ponto (distância d ao longo da parede, altura) cai, ou None."""
+    for d0, d1, ab in faixas:
+        if d0 - folga <= d <= d1 + folga and ab.peitoril - folga <= altura <= ab.peitoril + ab.altura + folga:
+            return ab
+    return None
+
+
+class VistaParede(object):
+    """Uma parede (segmento do contorno) vista de frente, de dentro do ambiente.
+
+    Coordenadas da vista: s = posição horizontal (m, da esquerda para a direita
+    de quem olha a parede), z = altura acima do piso.
+    """
+
+    def __init__(self, ambiente, a, b, loop, pe_direito):
+        self.ambiente = ambiente
+        self.a = a
+        self.b = b
+        self.loop = loop
+        self.comp = distancia(a, b)
+        self.u = _unitario(a, b)
+        self.normal = normal_interna(ambiente, a, b, loop)
+        # Quem está dentro olha para -normal; a direita dele é (-ny, nx).
+        direita = (-self.normal[1], self.normal[0])
+        self.invertida = direita[0] * self.u[0] + direita[1] * self.u[1] < 0
+        self.pe_direito = pe_direito
+
+    def s_de_distancia(self, d):
+        """Distância a partir de a -> posição s na vista."""
+        return self.comp - d if self.invertida else d
+
+    def s_de(self, p):
+        d = (p[0] - self.a[0]) * self.u[0] + (p[1] - self.a[1]) * self.u[1]
+        return self.s_de_distancia(d)
+
+    def ponto_de(self, s):
+        s = max(0.0, min(self.comp, s))
+        d = self.comp - s if self.invertida else s
+        return (self.a[0] + self.u[0] * d, self.a[1] + self.u[1] * d)
+
+    def contem(self, ponto):
+        """O ponto de parede está nesta parede?"""
+        if not ponto.de_parede:
+            return False
+        r = segmento_mais_proximo(self.ambiente, (ponto.x, ponto.y))
+        return r is not None and r[1] == self.a and r[2] == self.b
+
+    def faixas(self, aberturas):
+        """Aberturas desta parede em coordenadas da vista: [(s0, s1, abertura)]."""
+        saida = []
+        for d0, d1, ab in aberturas_no_segmento(self.a, self.b, aberturas):
+            s0, s1 = sorted((self.s_de_distancia(d0), self.s_de_distancia(d1)))
+            saida.append((s0, s1, ab))
+        saida.sort(key=lambda f: f[0])
+        return saida
+
+    def cotas(self, pontos, aberturas):
+        """Cotas da vista: cadeia horizontal no piso e altura de cada ponto."""
+        meus = [p for p in pontos if self.contem(p)]
+        estacoes = [(self.s_de((p.x, p.y)), p) for p in meus]
+        for s0, s1, _ in self.faixas(aberturas):
+            estacoes.append((s0, None))
+            estacoes.append((s1, None))
+        cotas = cotas_em_cadeia((0.0, 0.0), (self.comp, 0.0), estacoes, (0.0, -1.0))
+        for p in meus:
+            s = self.s_de((p.x, p.y))
+            cotas.append(Cota((s, 0.0), (s, p.altura), p, (s, 0.0), (0.0, 1.0),
+                              self.pe_direito, (1.0, 0.0), afastar=False, eixo="v"))
+        return cotas
 
 
 # Classificação de ambientes ------------------------------------------------

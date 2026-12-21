@@ -36,6 +36,8 @@
             <!-- Centro: barra de inserção e planta -->
             <DockPanel Grid.Column="1">
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <TextBlock Text="Vista:" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="cb_vista" Width="150" Margin="0,0,12,0" SelectionChanged="vista_changed"/>
                     <TextBlock Text="Inserir:" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <ComboBox x:Name="cb_tipo" Width="150" SelectionChanged="tipo_changed"/>
                     <TextBlock Text="Família:" VerticalAlignment="Center" Margin="10,0,4,0"/>
@@ -44,7 +46,7 @@
                     <ComboBox x:Name="cb_nivel" Width="160"/>
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"
-                           Text="Clique na planta para inserir. Arraste um ponto para mover. Para posicionar com precisão, clique no número de uma cota, digite o valor e tecle Enter. Pontos de parede grudam no contorno mais próximo. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
+                           Text="Clique na planta para inserir. Arraste um ponto para mover. Para posicionar com precisão, clique no número de uma cota, digite o valor e tecle Enter. Pontos de parede grudam no contorno mais próximo. Clique em P1, P2... (ou use Vista) para ver a parede de frente, com portas e janelas. Contorno laranja = ponto sobre porta ou janela. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
                 <Border BorderBrush="#CCCCCC" BorderThickness="1">
                     <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
                             MouseLeftButtonDown="canvas_down" MouseMove="canvas_move"
