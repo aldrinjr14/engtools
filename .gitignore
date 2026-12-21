@@ -1,0 +1,19 @@
+# Repositorio publico: nunca versionar modelos de clientes, credenciais ou dados pessoais.
+*.rvt
+*.rte
+*.rfa.bak
+*.[0-9][0-9][0-9][0-9].rvt
+*.[0-9][0-9][0-9][0-9].rfa
+*.dwg
+*.ifc
+*.skp
+__pycache__/
+*.pyc
+.env
+*.env
+*.key
+*.pem
+credentials*.json
+Thumbs.db
+desktop.ini
+.vscode/
