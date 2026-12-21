@@ -46,7 +46,7 @@
                     <ComboBox x:Name="cb_nivel" Width="160"/>
                 </WrapPanel>
                 <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"
-                           Text="Clique na planta para inserir. Arraste um ponto para mover. Para posicionar com precisão, clique no número de uma cota, digite o valor e tecle Enter. Pontos de parede grudam no contorno mais próximo. Clique em P1, P2... (ou use Vista) para ver a parede de frente, com portas e janelas. Contorno laranja = ponto sobre porta ou janela. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
+                           Text="Clique na planta para inserir. Arraste um ponto para mover. Para posicionar com precisão, clique no número de uma cota, digite o valor e tecle Enter. Pontos de parede grudam no contorno mais próximo. Clique em P1, P2... (ou use Vista) para ver a parede de frente, com portas e janelas. Ponto vazado = já está no modelo (preenchido depois de alterado). Anel laranja = ponto sobre porta ou janela. Cores: vermelho = tomada, azul = lógica, laranja = luminária de teto, roxo = luminária de parede, quadrado cinza = quadro."/>
                 <Border BorderBrush="#CCCCCC" BorderThickness="1">
                     <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
                             MouseLeftButtonDown="canvas_down" MouseMove="canvas_move"

@@ -34,10 +34,28 @@ class Ponto(object):
         self.simbolo_id = simbolo_id  # id do tipo de família escolhido
         self.nivel_id = nivel_id    # nível onde será inserido
         self.rotacao = rotacao      # radianos, giro em torno do eixo Z
+        self.elemento_id = None     # id do elemento no Revit (None = ponto novo)
+        self.original = None        # estado ao ser lido do modelo (para saber se mudou)
 
     @property
     def de_parede(self):
         return self.tipo in TIPOS_PAREDE
+
+    @property
+    def existente(self):
+        return self.elemento_id is not None
+
+    def estado(self):
+        return (round(self.x, 4), round(self.y, 4), round(self.altura, 4),
+                round(self.rotacao, 4), self.simbolo_id, self.nivel_id)
+
+    def marcar_original(self):
+        self.original = self.estado()
+
+    @property
+    def alterado(self):
+        """Ponto existente que foi mexido na pré-visualização."""
+        return self.existente and self.estado() != self.original
 
 
 class Abertura(object):
@@ -190,6 +208,58 @@ def encaixar_na_parede(ambiente, p, ajuste_graus=0.0):
     n = normal_interna(ambiente, a, b, loop)
     info = (a, b, distancia(a, q), distancia(q, b))
     return q, rotacao_para_dentro(n, ajuste_graus), info
+
+
+def ponto_no_poligono(p, pts):
+    """Teste par-ímpar: p está dentro do polígono?"""
+    x, y = p
+    dentro = False
+    n = len(pts)
+    for k in range(n):
+        x1, y1 = pts[k]
+        x2, y2 = pts[(k + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xc = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if xc > x:
+                dentro = not dentro
+    return dentro
+
+
+def distancia_ao_contorno(ambiente, p):
+    r = segmento_mais_proximo(ambiente, p)
+    return distancia(p, r[0]) if r is not None else float("inf")
+
+
+def ambiente_contem(ambiente, p, tolerancia=0.05):
+    """p está dentro do ambiente (ou no contorno, com tolerância)?"""
+    if distancia_ao_contorno(ambiente, p) <= tolerancia:
+        return True
+    externo = ambiente.indice_loop_externo()
+    if not ponto_no_poligono(p, ambiente.loops[externo]):
+        return False
+    for i, loop in enumerate(ambiente.loops):
+        if i != externo and ponto_no_poligono(p, loop):
+            return False  # dentro de um furo (ex.: pilar)
+    return True
+
+
+def ambiente_do_ponto(ambientes, p, elevacao_nivel, elevacoes):
+    """Ambiente de um ponto existente.
+
+    Entre os ambientes que contêm p em planta, prefere o de nível mais alto
+    que não fique acima do nível do ponto (luminárias de teto ficam no nível
+    do forro, acima do ambiente). elevacoes: nivel_id -> elevação (m).
+    """
+    melhor = None
+    for a in ambientes:
+        if not ambiente_contem(a, p):
+            continue
+        e = elevacoes.get(a.nivel_id)
+        if e is None or e > elevacao_nivel + 1e-6:
+            continue
+        if melhor is None or e > melhor[0]:
+            melhor = (e, a)
+    return melhor[1] if melhor else None
 
 
 # Cotas ---------------------------------------------------------------------

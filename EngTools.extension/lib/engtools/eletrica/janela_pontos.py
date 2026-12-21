@@ -7,7 +7,7 @@ cota, digite o novo valor e tecle Enter (Esc cancela). No seletor "Vista"
 com portas e janelas, para ajustar posição e altura dos pontos.
 
 Nada aqui mexe no modelo do Revit. A janela só monta a lista `self.pontos`.
-Se o usuário aprovar, o script do botão chama `criacao.criar_pontos`.
+Se o usuário aprovar, o script do botão chama `criacao.aplicar_alteracoes`.
 """
 import math
 import os
@@ -66,7 +66,8 @@ class JanelaPontos(forms.WPFWindow):
     def __init__(self, dados, cfg):
         forms.WPFWindow.__init__(self, XAML)
         self.dados = dados
-        self.pontos = []
+        self.pontos = list(dados.existentes)  # pontos já no modelo entram editáveis
+        self.excluidos = []  # pontos existentes que o usuário excluiu na pré-visualização
         self.aprovado = False
         self.amb = None
         self.sel = None
@@ -118,7 +119,11 @@ class JanelaPontos(forms.WPFWindow):
         self._atualizar_resumo()
         portas = len([a for a in dados.aberturas if a.tipo == "porta"])
         janelas = len(dados.aberturas) - portas
-        self._status(u"Lidas {0} porta(s) e {1} janela(s) do modelo e dos vínculos.".format(portas, janelas))
+        texto = u"{0} ponto(s) já no modelo carregado(s) para edição. Lidas {1} porta(s) e {2} janela(s).".format(
+            len(dados.existentes), portas, janelas)
+        if dados.fora_de_ambiente:
+            texto += u" {0} ponto(s) fora de ambientes ficaram de fora.".format(dados.fora_de_ambiente)
+        self._status(texto)
 
     # Auxiliares ------------------------------------------------------------
 
@@ -325,17 +330,30 @@ class JanelaPontos(forms.WPFWindow):
     def _desenhar_ponto(self, p):
         s = self.transf.para_tela(self._pos(p))
         raio = RAIO + (3 if p is self.sel else 0)
+        conflito = self._abertura_do_ponto(p)
+        if conflito is not None:  # anel laranja por fora
+            anel = Ellipse()
+            anel.Width = anel.Height = 2 * (raio + 4)
+            anel.Stroke = _pincel(COR_CONFLITO)
+            anel.StrokeThickness = 3
+            Canvas.SetLeft(anel, s[0] - raio - 4)
+            Canvas.SetTop(anel, s[1] - raio - 4)
+            self.canvas.Children.Add(anel)
         e = Ellipse()
         e.Width = e.Height = 2 * raio
-        e.Fill = _pincel(CORES[p.tipo])
-        conflito = self._abertura_do_ponto(p)
-        if conflito is not None:
-            e.Stroke = _pincel(COR_CONFLITO)
+        if p.existente and not p.alterado:
+            # Vazado = já está no modelo e não foi mexido.
+            e.Fill = _pincel((255, 255, 255))
+            e.Stroke = _pincel(CORES[p.tipo])
             e.StrokeThickness = 3
-        elif p is self.sel:
+        else:
+            e.Fill = _pincel(CORES[p.tipo])
+        if p is self.sel:
             e.Stroke = _pincel((0, 0, 0))
             e.StrokeThickness = 2.5
         dica = u"{0} | h = {1} m".format(m.NOMES_TIPO[p.tipo], _fmt(p.altura))
+        if p.existente:
+            dica += u" | já no modelo" + (u" (alterado)" if p.alterado else u"")
         if conflito is not None:
             dica += u" | sobre " + conflito.nome
         e.ToolTip = dica
@@ -524,14 +542,29 @@ class JanelaPontos(forms.WPFWindow):
                 linhas.append(u"Na parede: {0} m do início e {1} m do fim".format(_fmt(info[2]), _fmt(info[3])))
         else:
             linhas.append(u"Nível: {0}".format(self._nome_nivel(p.nivel_id)))
+        if p.existente:
+            linhas.append(u"Já no modelo (id {0}){1}".format(
+                p.elemento_id, u", alterado: será atualizado" if p.alterado else u""))
+        else:
+            linhas.append(u"Novo: será criado")
         conflito = self._abertura_do_ponto(p)
         if conflito is not None:
             linhas.append(u"ATENÇÃO: o ponto está sobre {0}.".format(conflito.nome))
         self.txt_sel.Text = u"\n".join(linhas)
 
+    def _contagem(self):
+        novos = [p for p in self.pontos if not p.existente]
+        alterados = [p for p in self.pontos if p.alterado]
+        return novos, alterados, self.excluidos
+
+    def _ha_mudancas(self):
+        novos, alterados, excluidos = self._contagem()
+        return bool(novos or alterados or excluidos)
+
     def _atualizar_resumo(self):
-        if not self.pontos:
-            self.txt_resumo.Text = u"Nenhum ponto inserido."
+        novos, alterados, excluidos = self._contagem()
+        if not self.pontos and not excluidos:
+            self.txt_resumo.Text = u"Nenhum ponto."
             return
         linhas = []
         for tipo in m.TIPOS:
@@ -540,10 +573,16 @@ class JanelaPontos(forms.WPFWindow):
                 linhas.append(u"{0}: {1}".format(m.NOMES_TIPO[tipo], n))
         ambientes = len(set(p.ambiente_id for p in self.pontos))
         linhas.append(u"Total: {0} ponto(s) em {1} ambiente(s)".format(len(self.pontos), ambientes))
+        linhas.append(u"")
+        linhas.append(u"Ao aprovar:")
+        linhas.append(u"  criar {0} ponto(s) novo(s)".format(len(novos)))
+        linhas.append(u"  atualizar {0} ponto(s) existente(s)".format(len(alterados)))
+        linhas.append(u"  EXCLUIR {0} ponto(s) do modelo".format(len(excluidos)) if excluidos
+                      else u"  excluir 0 ponto(s)")
         por_id = dict((a.id, a) for a in self.dados.ambientes)
         conflitos = len([p for p in self.pontos if self._abertura_do_ponto(p, por_id.get(p.ambiente_id))])
         if conflitos:
-            linhas.append(u"ATENÇÃO: {0} ponto(s) sobre porta ou janela (contorno laranja).".format(conflitos))
+            linhas.append(u"ATENÇÃO: {0} ponto(s) sobre porta ou janela (anel laranja).".format(conflitos))
         self.txt_resumo.Text = u"\n".join(linhas)
 
     def _atualizar_tudo(self):
@@ -660,6 +699,7 @@ class JanelaPontos(forms.WPFWindow):
         if p is not None:
             self.sel = p
             self.arrastando = True
+            self._inicio_arrasto = s  # só move depois de alguns pixels (clique simples não altera)
             self.canvas.CaptureMouse()
         elif self.vista is None:
             self.sel = self._novo_ponto(self.transf.para_planta(s))
@@ -679,6 +719,11 @@ class JanelaPontos(forms.WPFWindow):
         if not self.arrastando or self.sel is None:
             return
         pos = e.GetPosition(self.canvas)
+        ini = getattr(self, "_inicio_arrasto", None)
+        if ini is not None:
+            if (pos.X - ini[0]) ** 2 + (pos.Y - ini[1]) ** 2 < 9:
+                return
+            self._inicio_arrasto = None
         xy = self.transf.para_planta((pos.X, pos.Y))
         if self.vista is None:
             self._mover(self.sel, xy)
@@ -726,17 +771,20 @@ class JanelaPontos(forms.WPFWindow):
     def excluir_click(self, sender, e):
         if self.sel is not None and self.sel in self.pontos:
             self.pontos.remove(self.sel)
+            if self.sel.existente:
+                self.excluidos.append(self.sel)
+                self._status(u"Ponto existente marcado para exclusão; só sai do modelo ao aprovar.")
             self.sel = None
             self._atualizar_tudo()
 
     # Eventos: botões finais ------------------------------------------------
 
     def aprovar_click(self, sender, e):
-        if not self.pontos:
-            self._status(u"Nenhum ponto para modelar.")
+        if not self._ha_mudancas():
+            self._status(u"Nada para criar, alterar ou excluir.")
             return
         confirmar = forms.alert(
-            u"Modelar os pontos no Revit?",
+            u"Aplicar as mudanças no Revit?",
             sub_msg=self.txt_resumo.Text,
             yes=True,
             no=True,
@@ -747,9 +795,9 @@ class JanelaPontos(forms.WPFWindow):
             self.Close()
 
     def cancelar_click(self, sender, e):
-        if self.pontos:
+        if self._ha_mudancas():
             sair = forms.alert(
-                u"Descartar os pontos inseridos?",
+                u"Descartar as mudanças feitas na pré-visualização?",
                 yes=True,
                 no=True,
                 title=u"EngTools | Pontos",

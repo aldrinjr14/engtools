@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Pontos elétricos (etapa 2a: modo livre, pré-visualização em planta).
+"""Pontos elétricos (modo livre, pré-visualização em planta e por parede).
 
 Fluxo:
-1. Lê ambientes, níveis, quadros e famílias do modelo (sem alterar nada).
-2. Abre a janela de pré-visualização; o usuário insere e ajusta os pontos.
-3. Só se o usuário aprovar, cria os pontos numa única transação.
+1. Lê ambientes, níveis, quadros, portas, janelas, famílias e os pontos já
+   modelados (sem alterar nada).
+2. Abre a janela de pré-visualização; o usuário insere, ajusta e exclui pontos,
+   inclusive os que já estavam no modelo.
+3. Só se o usuário aprovar, aplica tudo numa única transação.
 """
 from pyrevit import forms, revit
 
@@ -15,7 +17,9 @@ from engtools.eletrica.janela_pontos import JanelaPontos
 TITULO = u"EngTools | Pontos"
 
 doc = revit.doc
-dados = leitura.ler(doc)
+cfg = config.carregar("eletrica")
+NOME_ALTURA = cfg.get("parametro_altura", criacao.PARAMETRO_ALTURA_PADRAO)
+dados = leitura.ler(doc, NOME_ALTURA)
 
 if not dados.ambientes:
     forms.alert(
@@ -25,7 +29,6 @@ if not dados.ambientes:
         exitscript=True,
     )
 
-cfg = config.carregar("eletrica")
 janela = JanelaPontos(dados, cfg)
 janela.ShowDialog()
 
@@ -41,17 +44,16 @@ except Exception:
     pass  # preferência é conveniência; não deve impedir a modelagem
 
 if janela.aprovado:
-    criados, erros, avisos = criacao.criar_pontos(
-        doc, janela.pontos, dados, cfg.get("parametro_altura", criacao.PARAMETRO_ALTURA_PADRAO)
-    )
-    mensagem = u"{0} ponto(s) criado(s). Use Ctrl+Z para desfazer, se precisar.".format(criados)
+    r = criacao.aplicar_alteracoes(doc, janela.pontos, janela.excluidos, dados, NOME_ALTURA)
+    mensagem = (u"Criados: {0} | Atualizados: {1} | Excluídos: {2}\n"
+                u"Use Ctrl+Z para desfazer tudo, se precisar.").format(r.criados, r.atualizados, r.excluidos)
     detalhes = []
-    if erros:
-        detalhes.append(u"Alguns pontos não foram criados:")
-        detalhes.extend(erros[:20])
-    if avisos:
+    if r.erros:
+        detalhes.append(u"Alguns pontos não foram processados:")
+        detalhes.extend(r.erros[:20])
+    if r.avisos:
         detalhes.append(u"Avisos:")
-        detalhes.extend(avisos)
+        detalhes.extend(r.avisos)
     if detalhes:
         forms.alert(mensagem, sub_msg=u"\n".join(detalhes), title=TITULO)
     else:

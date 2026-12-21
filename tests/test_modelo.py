@@ -168,5 +168,36 @@ class TestVistaParede(unittest.TestCase):
         self.assertAlmostEqual(verticais[0].nova_posicao(1.1)[1], 1.1)
 
 
+class TestPontosExistentes(unittest.TestCase):
+    def test_ponto_no_poligono(self):
+        self.assertTrue(m.ponto_no_poligono((1.0, 1.0), QUADRADO))
+        self.assertFalse(m.ponto_no_poligono((5.0, 1.0), QUADRADO))
+
+    def test_contorno_conta_como_dentro(self):
+        self.assertTrue(m.ambiente_contem(amb([QUADRADO]), (2.0, 0.02)))
+        self.assertFalse(m.ambiente_contem(amb([QUADRADO]), (2.0, -0.2)))
+
+    def test_furo_fica_de_fora(self):
+        furo = [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)]
+        self.assertFalse(m.ambiente_contem(amb([QUADRADO, furo]), (1.5, 1.5)))
+
+    def test_luminaria_no_forro_acha_o_ambiente_de_baixo(self):
+        terreo = m.Ambiente(1, u"Sala", u"01", 10, u"Térreo", [QUADRADO])
+        superior = m.Ambiente(2, u"Quarto", u"02", 20, u"Superior", [QUADRADO])
+        elev = {10: 0.0, 20: 3.0, 15: 2.8}  # 15 = nível do forro do térreo
+        self.assertIs(m.ambiente_do_ponto([terreo, superior], (1.0, 1.0), 2.8, elev), terreo)
+        self.assertIs(m.ambiente_do_ponto([terreo, superior], (1.0, 1.0), 3.0, elev), superior)
+        self.assertIsNone(m.ambiente_do_ponto([terreo], (9.0, 9.0), 0.0, elev))
+
+    def test_alterado(self):
+        p = m.Ponto("tomada", 1.0, 0.0, 0.3, 1, 5, 10)
+        self.assertFalse(p.alterado)  # ponto novo nunca é "alterado"
+        p.elemento_id = 123
+        p.marcar_original()
+        self.assertFalse(p.alterado)
+        p.altura = 1.1
+        self.assertTrue(p.alterado)
+
+
 if __name__ == "__main__":
     unittest.main()

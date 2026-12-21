@@ -22,7 +22,7 @@ No Revit, use **EngTools > Sistema > Atualizar**. O botão compara a versão ins
 
 | Painel | Botão | Status |
 |--------|-------|--------|
-| Elétrica | Pontos | modo livre: planta e vista por parede (com portas e janelas), cotas clicáveis (v0.4.0) |
+| Elétrica | Pontos | modo livre: planta e vista por parede (com portas e janelas), cotas clicáveis, edição dos pontos já modelados (v0.4.1) |
 | Elétrica | Conduítes | em desenvolvimento |
 | Sistema | Atualizar | pronto |
 

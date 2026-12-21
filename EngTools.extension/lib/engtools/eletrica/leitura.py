@@ -15,9 +15,11 @@ from Autodesk.Revit.DB import (
     LocationPoint,
     RevitLinkInstance,
     SpatialElementBoundaryOptions,
+    StorageType,
 )
 
-from engtools.eletrica.modelo import Abertura, Ambiente
+from engtools.eletrica import marca
+from engtools.eletrica.modelo import TIPOS, Abertura, Ambiente, Ponto, ambiente_do_ponto, distancia_ao_contorno
 
 PES_PARA_M = 0.3048
 
@@ -58,18 +60,22 @@ class DadosModelo(object):
         self.simbolos = {}    # tipo -> [(id, "Família : Tipo")]
         self.aberturas = []   # [Abertura] portas e janelas do modelo e dos vínculos
         self.avisos = []      # problemas de leitura que não impedem o uso
+        self.existentes = []  # [Ponto] pontos que já estão no modelo
+        self.fora_de_ambiente = 0  # pontos existentes que não caem em nenhum ambiente
+        self.revit_elementos = {}  # id -> elemento, dos pontos existentes
         # Objetos do Revit por id, usados só na hora de criar os elementos.
         self.revit_niveis = {}
         self.revit_simbolos = {}
 
 
-def ler(doc):
+def ler(doc, nome_parametro_altura=u"Altura do Ponto"):
     dados = DadosModelo()
     _ler_niveis(doc, dados)
     _ler_ambientes(doc, dados)
     _ler_quadros(doc, dados)
     _ler_simbolos(doc, dados)
     _ler_aberturas(doc, dados)
+    _ler_existentes(doc, dados, nome_parametro_altura)
     return dados
 
 
@@ -266,3 +272,84 @@ def _ler_aberturas(doc, dados):
             _coletar_aberturas(doc_vinculo, vinculo.GetTotalTransform(), u"vínculo", dados)
         except Exception as ex:
             dados.avisos.append(u"Vínculo {0}: {1}".format(vinculo.Name, ex))
+
+
+# Pontos já modelados -------------------------------------------------------
+
+CATEGORIAS_LOGICA = (
+    BuiltInCategory.OST_DataDevices,
+    BuiltInCategory.OST_CommunicationDevices,
+    BuiltInCategory.OST_TelephoneDevices,
+)
+NA_PAREDE = 0.05  # m: ponto a até 5 cm do contorno é considerado de parede
+
+
+def _categoria(el):
+    try:
+        return el.Category.BuiltInCategory  # Revit 2023 ou mais novo
+    except Exception:
+        return None
+
+
+def _deduzir_tipo(el, sid, dados, perto_da_parede):
+    """Tipo de um ponto sem marca do EngTools: pela categoria e pela posição."""
+    cat = _categoria(el)
+    if cat in CATEGORIAS_LOGICA:
+        return "logica"
+    if cat in (BuiltInCategory.OST_LightingFixtures, BuiltInCategory.OST_LightingDevices):
+        return "lum_parede" if perto_da_parede else "lum_teto"
+    if cat == BuiltInCategory.OST_ElectricalFixtures:
+        return "tomada"
+    for tipo in TIPOS:  # qualquer outra: o primeiro tipo que lista esta família
+        if any(i == sid for i, _ in dados.simbolos.get(tipo, [])):
+            return tipo
+    return None
+
+
+def _ler_existentes(doc, dados, nome_parametro_altura):
+    """Pontos já no modelo, para editar, mover ou excluir na pré-visualização.
+
+    Entram as instâncias das famílias que aparecem nas listas da ferramenta
+    (baseadas em nível), do próprio modelo (não de vínculos), dentro de algum ambiente.
+    """
+    elevacoes = dict((i, e) for i, _, e in dados.niveis)
+    vistos = set()
+    categorias = set()
+    for lista in CATEGORIAS_TIPO.values():
+        categorias.update(lista)
+    for cat in categorias:
+        elementos = FilteredElementCollector(doc).OfCategory(cat).OfClass(FamilyInstance)
+        for el in elementos:
+            i = id_int(el.Id)
+            if i in vistos:
+                continue
+            vistos.add(i)
+            sid = id_int(el.Symbol.Id)
+            if sid not in dados.revit_simbolos:
+                continue  # família que a ferramenta não usa (ex.: hospedada em parede)
+            loc = el.Location
+            if not isinstance(loc, LocationPoint):
+                continue
+            nivel_id = id_int(el.LevelId)
+            if nivel_id not in elevacoes:
+                continue
+            pt = loc.Point
+            xy = (pt.X * PES_PARA_M, pt.Y * PES_PARA_M)
+            amb = ambiente_do_ponto(dados.ambientes, xy, elevacoes[nivel_id], elevacoes)
+            if amb is None:
+                dados.fora_de_ambiente += 1
+                continue
+            perto = distancia_ao_contorno(amb, xy) <= NA_PAREDE
+            tipo = marca.ler_tipo(el) or _deduzir_tipo(el, sid, dados, perto)
+            if tipo is None:
+                continue
+            par = el.LookupParameter(nome_parametro_altura) if nome_parametro_altura else None
+            if par is not None and par.StorageType == StorageType.Double:
+                altura = par.AsDouble() * PES_PARA_M
+            else:
+                altura = pt.Z * PES_PARA_M - elevacoes[nivel_id]
+            p = Ponto(tipo, xy[0], xy[1], altura, amb.id, sid, nivel_id, loc.Rotation)
+            p.elemento_id = i
+            p.marcar_original()
+            dados.existentes.append(p)
+            dados.revit_elementos[i] = el
