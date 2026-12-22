@@ -10,27 +10,22 @@
     "profundidade_piso": 0.05
   },
   "tipos_ambiente": {
-    "_comentario": "Sugestão pelo nome do ambiente. O usuário sempre pode trocar o tipo.",
-    "molhada": [
-      "BWC",
-      "WC",
-      "Banheiro",
-      "Lavabo",
-      "Cozinha",
-      "Copa",
-      "Á. Serviço",
-      "A. Serviço",
-      "Área de Serviço",
-      "Lavanderia"
-    ],
-    "seca": [
-      "Quarto",
-      "Suíte",
-      "Sala",
-      "Escritório",
-      "Circulação",
-      "Varanda"
-    ]
+    "_comentario": "Tipos da NBR 5410 sugeridos pelo nome do ambiente. Nome sem correspondência vira 'outros'. O usuário sempre pode trocar o tipo.",
+    "banheiro": ["BWC", "WC", "Banheiro", "Lavabo", "Banho"],
+    "cozinha_servico": ["Cozinha", "Copa", "Á. Serviço", "Área de Serviço", "Área Serviço", "Lavanderia"],
+    "varanda": ["Varanda", "Sacada", "Terraço"],
+    "sala_dormitorio": ["Quarto", "Suíte", "Dormitório", "Sala", "Estar", "Jantar", "Escritório"],
+    "outros": ["Circulação", "Corredor", "Hall", "Closet", "Despensa", "Depósito", "Garagem"]
+  },
+  "nbr5410": {
+    "_comentario": "Altura das tomadas sugeridas no modo NBR 5410: baixo, medio ou alto (ver alturas_parede).",
+    "altura_tomada": {
+      "banheiro": "medio",
+      "cozinha_servico": "medio",
+      "varanda": "baixo",
+      "sala_dormitorio": "baixo",
+      "outros": "baixo"
+    }
   },
   "familias": {
     "_comentario": "Escolhidas na janela. A última escolha fica salva em %APPDATA%/EngTools-usuario/eletrica.json."

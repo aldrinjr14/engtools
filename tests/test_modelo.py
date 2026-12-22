@@ -17,6 +17,7 @@ TERMOS = {
     "molhada": [u"BWC", u"WC", u"Cozinha", u"Á. Serviço"],
     "seca": [u"Quarto", u"Sala", u"Escritório"],
 }
+ORDEM = ("molhada", "seca")
 
 
 def amb(loops):
@@ -69,18 +70,18 @@ class TestGeometria(unittest.TestCase):
 class TestClassificacao(unittest.TestCase):
     def test_molhadas(self):
         for nome in [u"BWC", u"BWC Suíte", u"Cozinha", u"A. SERVIÇO", u"á. serviço", u"WC"]:
-            self.assertEqual(m.classificar_ambiente(nome, TERMOS), "molhada", nome)
+            self.assertEqual(m.classificar_ambiente(nome, TERMOS, ORDEM), "molhada", nome)
 
     def test_secas(self):
         for nome in [u"Quarto 01", u"Sala de Estar", u"ESCRITÓRIO"]:
-            self.assertEqual(m.classificar_ambiente(nome, TERMOS), "seca", nome)
+            self.assertEqual(m.classificar_ambiente(nome, TERMOS, ORDEM), "seca", nome)
 
     def test_sem_casamento(self):
-        self.assertIsNone(m.classificar_ambiente(u"Garagem", TERMOS))
-        self.assertIsNone(m.classificar_ambiente(u"", TERMOS))
+        self.assertIsNone(m.classificar_ambiente(u"Garagem", TERMOS, ORDEM))
+        self.assertIsNone(m.classificar_ambiente(u"", TERMOS, ORDEM))
 
     def test_wc_nao_casa_dentro_de_outra_palavra(self):
-        self.assertIsNone(m.classificar_ambiente(u"Bwcx", TERMOS))
+        self.assertIsNone(m.classificar_ambiente(u"Bwcx", TERMOS, ORDEM))
 
 
 class TestCotas(unittest.TestCase):

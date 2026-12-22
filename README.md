@@ -22,7 +22,7 @@ No Revit, use **EngTools > Sistema > Atualizar**. O botão compara a versão ins
 
 | Painel | Botão | Status |
 |--------|-------|--------|
-| Elétrica | Pontos | modo livre: planta e vista por parede (com portas e janelas), cotas clicáveis, edição dos pontos já modelados (v0.4.1) |
+| Elétrica | Pontos | modo livre: planta e vista por parede (com portas e janelas), cotas clicáveis, edição dos pontos já modelados. Modo NBR 5410: sugere o mínimo de tomadas e luz por ambiente (v0.5.0) |
 | Elétrica | Conduítes | em desenvolvimento |
 | Sistema | Atualizar | pronto |
 

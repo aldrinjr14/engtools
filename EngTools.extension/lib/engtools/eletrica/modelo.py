@@ -36,6 +36,7 @@ class Ponto(object):
         self.rotacao = rotacao      # radianos, giro em torno do eixo Z
         self.elemento_id = None     # id do elemento no Revit (None = ponto novo)
         self.original = None        # estado ao ser lido do modelo (para saber se mudou)
+        self.sugestao = None        # estado ao ser sugerido pelo modo NBR 5410
 
     @property
     def de_parede(self):
@@ -56,6 +57,14 @@ class Ponto(object):
     def alterado(self):
         """Ponto existente que foi mexido na pré-visualização."""
         return self.existente and self.estado() != self.original
+
+    def marcar_sugestao(self):
+        self.sugestao = self.estado()
+
+    @property
+    def sugestao_intacta(self):
+        """Ponto novo criado pelo modo NBR 5410 em que o usuário não mexeu."""
+        return not self.existente and self.sugestao is not None and self.estado() == self.sugestao
 
 
 class Abertura(object):
@@ -91,7 +100,7 @@ class Ambiente(object):
         self.nivel_id = nivel_id
         self.nivel_nome = nivel_nome
         self.loops = loops
-        self.tipo_area = None  # "molhada", "seca" ou None (definido pela classificação)
+        self.tipo_area = None  # tipo da NBR 5410 (chaves em nbr5410.TIPOS_AMBIENTE)
 
     def rotulo(self):
         base = u"{0} {1}".format(self.numero or u"", self.nome or u"").strip()
@@ -517,22 +526,30 @@ def normalizar(texto):
     return u" ".join(t.split())
 
 
-def classificar_ambiente(nome, termos):
-    """Sugere 'molhada' ou 'seca' pelo nome. termos = {'molhada': [...], 'seca': [...]}.
+def _palavras(texto):
+    """Normaliza e troca separadores por espaço: 'Sala/Cozinha' -> 'sala cozinha'."""
+    t = normalizar(texto)
+    for c in u"/-,;()+_":
+        t = t.replace(c, u" ")
+    return u" ".join(t.split())
 
-    Um termo casa se o nome começa com ele ou o contém como palavra
-    (ex.: 'BWC Suíte' -> molhada). Retorna None se nada casar.
-    Molhada tem prioridade: 'Suíte com BWC' é tratado como molhada.
+
+def classificar_ambiente(nome, termos, ordem, padrao=None):
+    """Sugere o tipo do ambiente pelo nome. termos = {tipo: [termo, ...]}.
+
+    Um termo casa se o nome o contém como palavra (ex.: 'BWC Suíte' -> banheiro).
+    `ordem` define a prioridade quando mais de um tipo casa: 'Suíte com BWC' é
+    banheiro se 'banheiro' vier antes. Retorna `padrao` se nada casar.
     """
-    n = normalizar(nome)
+    n = _palavras(nome)
     if not n:
-        return None
-    for tipo in ("molhada", "seca"):
+        return padrao
+    for tipo in ordem:
         for termo in termos.get(tipo, []):
-            t = normalizar(termo)
-            if t and (n == t or n.startswith(t + u" ") or (u" " + t + u" ") in (u" " + n + u" ")):
+            t = _palavras(termo)
+            if t and (u" " + t + u" ") in (u" " + n + u" "):
                 return tipo
-    return None
+    return padrao
 
 
 # Conversão entre metros e a tela -------------------------------------------

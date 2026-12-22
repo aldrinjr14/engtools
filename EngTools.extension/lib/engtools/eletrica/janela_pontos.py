@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Janela de pré-visualização da ferramenta Pontos (etapa 2: planta e vista por parede).
+"""Janela de pré-visualização da ferramenta Pontos (planta, vista por parede e modo NBR 5410).
 
 As posições são ajustadas pelas cotas da planta: clique no número de uma
 cota, digite o novo valor e tecle Enter (Esc cancela). No seletor "Vista"
@@ -24,6 +24,7 @@ from System.Windows.Shapes import Ellipse, Line, Polygon, Rectangle  # noqa: E40
 from pyrevit import forms  # noqa: E402
 
 from engtools.eletrica import modelo as m  # noqa: E402
+from engtools.eletrica import nbr5410 as nbr  # noqa: E402
 
 XAML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pontos.xaml")
 
@@ -44,8 +45,6 @@ COR_CONFLITO = (255, 120, 0)
 PASSO_ALTURA = 0.05      # arrastar na vista por parede arredonda a altura a 5 cm
 FOLGA_CANTO = 0.02       # na vista por parede o ponto não encosta no canto (m)
 PE_DIREITO_PADRAO = 2.80
-AREAS = ("molhada", "seca", None)
-NOMES_AREA = (u"Molhada", u"Seca", u"Não definido")
 
 
 def _pincel(rgb):
@@ -83,6 +82,7 @@ class JanelaPontos(forms.WPFWindow):
         self._faixas = {}      # cache: (a, b) -> aberturas da parede
         self.alturas = cfg.get("alturas_parede", {"baixo": 0.30, "medio": 1.10, "alto": 2.10})
         self.ajuste = float(cfg.get("rotacao_ajuste_graus", 0.0))
+        self.alturas_nbr = cfg.get("nbr5410", {}).get("altura_tomada", {})
 
         # Família inicial de cada tipo: a última usada (preferência salva) ou a primeira da lista.
         preferidas = cfg.get("ultimas_familias", {})
@@ -97,18 +97,18 @@ class JanelaPontos(forms.WPFWindow):
                 escolhido = opcoes[0][0]
             self.familia_escolhida[tipo] = escolhido
 
-        # Sugestão de área molhada/seca pelo nome (o usuário pode trocar).
+        # Tipo da NBR 5410 sugerido pelo nome (o usuário pode trocar).
         termos = cfg.get("tipos_ambiente", {})
         for a in dados.ambientes:
-            a.tipo_area = m.classificar_ambiente(a.nome, termos)
+            a.tipo_area = m.classificar_ambiente(a.nome, termos, nbr.TIPOS_AMBIENTE, "outros")
 
         self._carregando = True
         for tipo in m.TIPOS:
             self.cb_tipo.Items.Add(m.NOMES_TIPO[tipo])
         for _, nome, elev in dados.niveis:
             self.cb_nivel.Items.Add(u"{0} ({1} m)".format(nome, _fmt(elev)))
-        for nome in NOMES_AREA:
-            self.cb_tipo_area.Items.Add(nome)
+        for tipo in nbr.TIPOS_AMBIENTE:
+            self.cb_tipo_area.Items.Add(nbr.NOMES_AMBIENTE[tipo])
         for a in dados.ambientes:
             self.lst_ambientes.Items.Add(self._rotulo_ambiente(a))
         self._carregando = False
@@ -133,8 +133,7 @@ class JanelaPontos(forms.WPFWindow):
         return m.TIPOS[i] if i >= 0 else "tomada"
 
     def _rotulo_ambiente(self, a):
-        area = {"molhada": u" [molhada]", "seca": u" [seca]"}.get(a.tipo_area, u"")
-        return u"{0}{1}  ({2})".format(a.rotulo(), area, a.nivel_nome)
+        return u"{0} [{1}]  ({2})".format(a.rotulo(), nbr.NOMES_AMBIENTE[a.tipo_area].lower(), a.nivel_nome)
 
     def _status(self, texto):
         self.txt_status.Text = texto or u""
@@ -144,6 +143,13 @@ class JanelaPontos(forms.WPFWindow):
         if 0 <= k < len(self.dados.niveis):
             return self.dados.niveis[k][0]
         return self.amb.nivel_id
+
+    def _indice_nivel_forro(self, amb):
+        """Índice do nível logo acima do ambiente (o do próprio ambiente, se for o último)."""
+        ids = [n[0] for n in self.dados.niveis]
+        if amb.nivel_id not in ids:
+            return -1
+        return min(ids.index(amb.nivel_id) + 1, len(ids) - 1)
 
     def _nome_nivel(self, nivel_id):
         for i, nome, _ in self.dados.niveis:
@@ -588,6 +594,7 @@ class JanelaPontos(forms.WPFWindow):
     def _atualizar_tudo(self):
         self._redesenhar()
         self._mostrar_selecao()
+        self._mostrar_minimo()
         self._atualizar_resumo()
 
     # Eventos: listas -------------------------------------------------------
@@ -636,12 +643,11 @@ class JanelaPontos(forms.WPFWindow):
         self.cb_vista.SelectedIndex = 0
         self._carregando = False
         # Nível do forro sugerido: o nível logo acima do nível do ambiente.
-        ids = [n[0] for n in self.dados.niveis]
-        if self.amb.nivel_id in ids:
-            j = ids.index(self.amb.nivel_id)
-            self.cb_nivel.SelectedIndex = min(j + 1, len(ids) - 1)
+        j = self._indice_nivel_forro(self.amb)
+        if j >= 0:
+            self.cb_nivel.SelectedIndex = j
         self._carregando = True
-        self.cb_tipo_area.SelectedIndex = AREAS.index(self.amb.tipo_area) if self.amb.tipo_area in AREAS else 2
+        self.cb_tipo_area.SelectedIndex = nbr.TIPOS_AMBIENTE.index(self.amb.tipo_area)
         self._carregando = False
         quadros = [q["nome"] for q in self.dados.quadros if q["ambiente_id"] == self.amb.id]
         self.txt_quadros.Text = u"\n".join(quadros) if quadros else u"Nenhum"
@@ -651,12 +657,100 @@ class JanelaPontos(forms.WPFWindow):
         if self._carregando or self.amb is None:
             return
         k = self.cb_tipo_area.SelectedIndex
-        self.amb.tipo_area = AREAS[k] if 0 <= k < len(AREAS) else None
+        if k < 0:
+            return
+        self.amb.tipo_area = nbr.TIPOS_AMBIENTE[k]
         i = self.lst_ambientes.SelectedIndex
         self._carregando = True
         self.lst_ambientes.Items[i] = self._rotulo_ambiente(self.amb)
         self.lst_ambientes.SelectedIndex = i
         self._carregando = False
+        self._mostrar_minimo()
+
+    # Eventos: modo NBR 5410 ------------------------------------------------
+
+    def _mostrar_minimo(self):
+        """Compara o que o ambiente tem com o mínimo da norma."""
+        if self.amb is None:
+            self.txt_nbr.Text = u""
+            return
+        tomadas, luzes = nbr.minimos(self.amb, self.amb.tipo_area)
+        pts = self._pontos_do_ambiente()
+        tem_t = len([p for p in pts if p.tipo == "tomada"])
+        tem_l = len([p for p in pts if p.tipo == "lum_teto"])
+        self.txt_nbr.Text = u"Área {0} m² | perímetro {1} m\nTomadas: {2} de {3}\nLuz no teto: {4} de {5}".format(
+            _fmt(nbr.area(self.amb)), _fmt(nbr.perimetro(self.amb)), tem_t, tomadas, tem_l, luzes)
+        falta = tem_t < tomadas or tem_l < luzes
+        self.txt_nbr.Foreground = _pincel((176, 64, 0) if falta else (30, 120, 50))
+
+    def _sugerir(self, amb):
+        """Completa o ambiente até o mínimo da norma.
+
+        Sugestões anteriores em que o usuário não mexeu são refeitas (ex.: o tipo
+        do ambiente mudou). Pontos do modelo, inseridos à mão ou ajustados ficam
+        como estão e contam para o mínimo.
+        Retorna (tomadas criadas, luzes criadas, tomadas sem espaço, luz sem nível).
+        """
+        self.pontos = [p for p in self.pontos if not (p.ambiente_id == amb.id and p.sugestao_intacta)]
+        meus = [p for p in self.pontos if p.ambiente_id == amb.id]
+        tomadas = [p for p in meus if p.tipo == "tomada"]
+        outros = [p for p in meus if p.de_parede and p.tipo != "tomada"]
+        min_tomadas, min_luzes = nbr.minimos(amb, amb.tipo_area)
+        novos = []
+
+        faltam = max(0, min_tomadas - len(tomadas))
+        simbolo = self.familia_escolhida.get("tomada")
+        if faltam and simbolo is not None:
+            chave = self.alturas_nbr.get(amb.tipo_area, "baixo")
+            altura = float(self.alturas.get(chave, 0.30))
+            for x, y, rot in nbr.posicoes_tomadas(
+                    amb, faltam, altura, self.dados.aberturas, tomadas, outros, self.ajuste):
+                novos.append(m.Ponto("tomada", x, y, altura, amb.id, simbolo, amb.nivel_id, rot))
+        n_tomadas = len(novos)
+
+        sem_nivel = False
+        simbolo = self.familia_escolhida.get("lum_teto")
+        if simbolo is not None and len([p for p in meus if p.tipo == "lum_teto"]) < min_luzes:
+            j = self.cb_nivel.SelectedIndex if amb is self.amb else self._indice_nivel_forro(amb)
+            nivel = self.dados.niveis[j][0] if 0 <= j < len(self.dados.niveis) else amb.nivel_id
+            if nivel == amb.nivel_id:
+                sem_nivel = True  # a luz ficaria no piso
+            else:
+                x, y = nbr.centro(amb)
+                novos.append(m.Ponto("lum_teto", x, y, 0.0, amb.id, simbolo, nivel))
+        for p in novos:
+            p.marcar_sugestao()
+        self.pontos.extend(novos)
+        return n_tomadas, len(novos) - n_tomadas, faltam - n_tomadas, sem_nivel
+
+    def _sugerir_em(self, ambientes):
+        tomadas = luzes = sem_espaco = sem_nivel = 0
+        for amb in ambientes:
+            t, l, e, n = self._sugerir(amb)
+            tomadas += t
+            luzes += l
+            sem_espaco += e
+            sem_nivel += 1 if n else 0
+        if self.sel is not None and self.sel not in self.pontos:
+            self.sel = None
+        self._atualizar_tudo()
+        texto = u"NBR 5410: sugeridas {0} tomada(s) e {1} luz(es) em {2} ambiente(s).".format(
+            tomadas, luzes, len(ambientes))
+        if self.familia_escolhida.get("tomada") is None or self.familia_escolhida.get("lum_teto") is None:
+            texto += u" Falta família baseada em nível para tomada ou luminária de teto."
+        elif sem_espaco:
+            texto += u" {0} tomada(s) não couberam no contorno livre.".format(sem_espaco)
+        if sem_nivel:
+            texto += u" {0} ambiente(s) ficaram sem luz: não há nível de forro acima deles.".format(sem_nivel)
+        texto += u" Confira bancadas, lavatórios, box e trechos sem parede."
+        self._status(texto)
+
+    def sugerir_ambiente_click(self, sender, e):
+        if self.amb is not None:
+            self._sugerir_em([self.amb])
+
+    def sugerir_todos_click(self, sender, e):
+        self._sugerir_em(self.dados.ambientes)
 
     # Eventos: planta -------------------------------------------------------
 

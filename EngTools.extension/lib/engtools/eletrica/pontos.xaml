@@ -27,6 +27,13 @@
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                     <TextBlock Text="Tipo do ambiente" FontWeight="Bold"/>
                     <ComboBox x:Name="cb_tipo_area" Margin="0,4,0,0" SelectionChanged="tipo_area_changed"/>
+                    <TextBlock Text="Mínimo da NBR 5410" FontWeight="Bold" Margin="0,10,0,0"
+                               ToolTip="Regras para locais de habitação (item 9.5.2). Pontos já existentes contam."/>
+                    <TextBlock x:Name="txt_nbr" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                    <Button Content="Sugerir neste ambiente" Margin="0,0,0,4" Click="sugerir_ambiente_click"
+                            ToolTip="Completa este ambiente até o mínimo. Nada vai para o modelo antes de aprovar."/>
+                    <Button Content="Sugerir em todos os ambientes" Click="sugerir_todos_click"
+                            ToolTip="Completa todos os ambientes da lista até o mínimo. Nada vai para o modelo antes de aprovar."/>
                     <TextBlock Text="Quadros neste ambiente" FontWeight="Bold" Margin="0,10,0,0"/>
                     <TextBlock x:Name="txt_quadros" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>
