@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Janela da ferramenta Conduítes (planta do pavimento e perfil).
+"""Janela da ferramenta Conduítes (planta do pavimento, vista por parede e perfil).
 
 O usuário clica na origem e no destino; o traçado vem de `conduites.py`.
 Nada aqui mexe no modelo: a janela só monta `self.ligacoes`.
@@ -31,6 +31,8 @@ CORES_MEIO = {"forro": (20, 140, 70), "piso": (150, 90, 40), "parede": (20, 90, 
 COR_ERRO = (210, 0, 0)
 TOL_ELEMENTO = 10.0  # pixels
 TOL_LIGACAO = 6.0
+PASSO_ALTURA = 0.05    # arrastar na vista por parede arredonda a 5 cm
+CORES_ABERTURA = {"porta": (190, 140, 90), "janela": (110, 170, 225)}
 PE_DIREITO_PADRAO = 2.80
 
 
@@ -58,6 +60,8 @@ class JanelaConduites(forms.WPFWindow):
         self.transf = None
         self._carregando = True
         self._arrasto = None
+        self._arrasto_altura = None  # y inicial ao arrastar o trecho horizontal na parede
+        self.vista = None            # None = planta; modelo.VistaParede = uma parede de frente
         cond = cfg.get("conduite", {})
         self.profundidade = float(cond.get("profundidade_piso", 0.05))
         self.diametro_padrao = float(cond.get("ultimo_diametro") or c.polegadas(cond.get("diametro_padrao_pol", "3/4")))
@@ -209,7 +213,23 @@ class JanelaConduites(forms.WPFWindow):
 
     def _enquadrar(self):
         w, h = self.canvas.ActualWidth, self.canvas.ActualHeight
-        self.transf = m.Transformacao(self._limites(), w, h) if w > 80 and h > 80 else None
+        if w <= 80 or h <= 80:
+            self.transf = None
+        elif self.vista is None:
+            self.transf = m.Transformacao(self._limites(), w, h)
+        else:  # sobra em cima e embaixo para o que passa pelo forro e pelo piso
+            self.transf = m.Transformacao((0.0, -0.25, self.vista.comp, self.vista.pe_direito + 0.15), w, h, margem=45.0)
+
+    def _ponto_na_vista(self, el):
+        """Posição do elemento no desenho atual, em metros."""
+        if self.vista is None:
+            return el.pos[:2]
+        return (self.vista.s_de(el.pos), el.pos[2] - self.nivel[2])
+
+    def _elementos_visiveis(self):
+        if self.vista is None:
+            return self.elementos
+        return [e for e in self.elementos if c.elemento_na_vista(e, self.vista)]
 
     def _polilinha(self, canvas, pts, rgb, espessura, tracejada=False, dica=None):
         pl = Polyline()
@@ -241,9 +261,30 @@ class JanelaConduites(forms.WPFWindow):
         Canvas.SetTop(tb, y - tb.DesiredSize.Height / 2.0)
         canvas.Children.Add(tb)
 
-    def _planta_da_ligacao(self, lig):
-        pts = lig.rota.pontos if lig.rota else [lig.a.pos, lig.b.pos]
-        return [self.transf.para_tela(p) for p in pts]
+    def _trechos_na_tela(self, lig):
+        """Trechos da ligação no desenho atual: [(p, q)] em pixels."""
+        if self.vista is None:
+            pts = lig.rota.pontos if lig.rota else [lig.a.pos, lig.b.pos]
+            trechos = list(zip(pts, pts[1:]))
+        elif lig.rota:
+            trechos = c.na_vista(lig.rota.pontos, self.vista, self.nivel[2])
+        elif c.elemento_na_vista(lig.a, self.vista) and c.elemento_na_vista(lig.b, self.vista):
+            trechos = [(self._ponto_na_vista(lig.a), self._ponto_na_vista(lig.b))]
+        else:
+            trechos = []
+        return [(self.transf.para_tela(p), self.transf.para_tela(q)) for p, q in trechos]
+
+    def _marca_saida(self, p, rgb):
+        """Bolinha vazada: o conduíte entra ou sai da parede neste ponto."""
+        e = Ellipse()
+        e.Width = e.Height = 9
+        e.Stroke = _pincel(rgb)
+        e.StrokeThickness = 2
+        e.Fill = _pincel((255, 255, 255))
+        e.ToolTip = u"O conduíte sai da parede aqui"
+        Canvas.SetLeft(e, p[0] - 4.5)
+        Canvas.SetTop(e, p[1] - 4.5)
+        self.canvas.Children.Add(e)
 
     def _desenhar(self):
         cv = self.canvas
@@ -252,6 +293,24 @@ class JanelaConduites(forms.WPFWindow):
             self._enquadrar()
         if self.transf is None or not self.niveis:
             return
+        if self.vista is None:
+            self._desenhar_ambientes()
+        else:
+            self._desenhar_parede()
+        self._desenhar_existentes()
+        for lig in self.lista:
+            cor = CORES_MEIO[lig.meio] if lig.rota else COR_ERRO
+            for p, q in self._trechos_na_tela(lig):
+                if self.vista is not None and lig.rota and m.distancia(p, q) < 4:
+                    self._marca_saida(p, cor)
+                else:
+                    self._polilinha(cv, [p, q], cor, 4.5 if lig is self.sel else 2.2, lig.rota is None)
+        self._desenhar_elementos()
+        if self.vista is not None:
+            self._desenhar_alturas()
+
+    def _desenhar_ambientes(self):
+        cv = self.canvas
         t = self.transf
         for a in self.dados.base.ambientes:
             if a.nivel_id != self.nivel[0]:
@@ -272,17 +331,65 @@ class JanelaConduites(forms.WPFWindow):
             s = t.para_tela(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
             self._texto(cv, a.rotulo(), s[0], s[1] + 16, (150, 150, 150))
 
+    def _retangulo(self, s0, h0, s1, h1, borda, fundo, dica=None):
+        a, b = self.transf.para_tela((s0, h1)), self.transf.para_tela((s1, h0))
+        r = Rectangle()
+        r.Width, r.Height = max(b[0] - a[0], 0.1), max(b[1] - a[1], 0.1)
+        r.Stroke = _pincel(borda)
+        r.StrokeThickness = 1.5
+        r.Fill = _pincel(fundo)
+        if dica:
+            r.ToolTip = dica
+        Canvas.SetLeft(r, a[0])
+        Canvas.SetTop(r, a[1])
+        self.canvas.Children.Add(r)
+
+    def _desenhar_parede(self):
+        v = self.vista
+        piso = self.nivel[2]
+        self._retangulo(0.0, 0.0, v.comp, v.pe_direito, (60, 60, 60), (246, 244, 238))
+        for s0, s1, ab in v.faixas(self.dados.base.aberturas):
+            if ab.cota is not None and abs(ab.cota - piso) > 1.0:
+                continue  # porta ou janela de outro pavimento
+            h0, h1 = min(ab.peitoril, v.pe_direito), min(ab.peitoril + ab.altura, v.pe_direito)
+            self._retangulo(s0, h0, s1, h1, CORES_ABERTURA.get(ab.tipo, (150, 150, 150)), (255, 255, 255), ab.nome)
+        topo = self.transf.para_tela((v.comp / 2.0, v.pe_direito))
+        self._texto(self.canvas, u"{0} | parede {1} vista de dentro | {2} m".format(
+            v.ambiente.rotulo(), self.cb_parede.SelectedIndex + 1, _fmt(v.comp)), topo[0], topo[1] - 30, (60, 60, 60), True)
+
+    def _desenhar_existentes(self):
         z = self.nivel[2]
+        cinza = (175, 175, 175)
         for p, q in self.dados.existentes:
-            if z - 0.6 < (p[2] + q[2]) / 2.0 < self._forro() + 0.5:
-                self._polilinha(cv, [t.para_tela(p), t.para_tela(q)], (185, 185, 185), 2.5, False, u"Já no modelo")
+            if not z - 0.6 < (p[2] + q[2]) / 2.0 < self._forro() + 0.5:
+                continue
+            trechos = [(p, q)] if self.vista is None else c.na_vista([p, q], self.vista, z)
+            for u, v in trechos:
+                a, b = self.transf.para_tela(u), self.transf.para_tela(v)
+                if self.vista is not None and m.distancia(a, b) < 4:
+                    self._marca_saida(a, cinza)
+                else:
+                    self._polilinha(self.canvas, [a, b], cinza, 2.5, False, u"Já no modelo")
 
-        for lig in self.lista:
-            cor = CORES_MEIO[lig.meio] if lig.rota else COR_ERRO
-            self._polilinha(cv, self._planta_da_ligacao(lig), cor, 4.5 if lig is self.sel else 2.2, lig.rota is None)
+    def _desenhar_alturas(self):
+        """Altura de cada ponto e dos trechos horizontais da ligação selecionada."""
+        for e in self._elementos_visiveis():
+            s, h = self._ponto_na_vista(e)
+            q = self.transf.para_tela((s, h))
+            self._texto(self.canvas, u"h = {0}".format(_fmt(h)), q[0] + 32, q[1] + 11, (60, 60, 60))
+        if self.sel is None or self.sel.rota is None:
+            return
+        for (s0, h0), (s1, h1) in c.na_vista(self.sel.rota.pontos, self.vista, self.nivel[2]):
+            if abs(s1 - s0) > 0.3 and abs(h1 - h0) < 0.05:
+                q = self.transf.para_tela(((s0 + s1) / 2.0, h0))
+                self._texto(self.canvas, u"h = {0}".format(_fmt(h0)), q[0], q[1] - 11, CORES_MEIO[self.sel.meio], True)
 
-        for e in self.elementos:
-            s = t.para_tela(e.pos)
+    def _desenhar_elementos(self):
+        cv = self.canvas
+        t = self.transf
+        z = self.nivel[2]
+        for e in self._elementos_visiveis():
+            s = t.para_tela(self._ponto_na_vista(e))
             forma = Rectangle() if e.tipo == "quadro" else Ellipse()
             r = 7.0 if e.tipo == "quadro" else 5.5
             marcado = e is self.origem or (self.sel is not None and e in (self.sel.a, self.sel.b))
@@ -337,17 +444,17 @@ class JanelaConduites(forms.WPFWindow):
 
     def _elemento_na_tela(self, s):
         perto = None
-        for e in self.elementos:
-            q = self.transf.para_tela(e.pos)
+        for e in self._elementos_visiveis():
+            q = self.transf.para_tela(self._ponto_na_vista(e))
             d = m.distancia(q, s)
             if d <= TOL_ELEMENTO and (perto is None or d < perto[0]):
                 perto = (d, e)
         return perto[1] if perto else None
 
     def _ligacao_na_tela(self, s):
-        for lig in reversed(self.lista):
-            pts = self._planta_da_ligacao(lig)
-            for p, q in zip(pts, pts[1:]):
+        # A selecionada tem preferência quando há conduítes sobrepostos.
+        for lig in [x for x in self.lista if x is self.sel] + self.lista[::-1]:
+            for p, q in self._trechos_na_tela(lig):
                 if m.projetar_no_segmento(s, p, q)[2] <= TOL_LIGACAO:
                     return lig
         return None
@@ -401,6 +508,33 @@ class JanelaConduites(forms.WPFWindow):
     def canvas_down(self, sender, e):
         p = e.GetPosition(self.canvas)
         self.clicar((p.X, p.Y))
+        if self.pode_arrastar((p.X, p.Y)):
+            self._arrasto_altura = p.Y
+            self.canvas.CaptureMouse()
+
+    def canvas_up(self, sender, e):
+        if self._arrasto_altura is not None:
+            self._arrasto_altura = None
+            self.canvas.ReleaseMouseCapture()
+
+    def pode_arrastar(self, s):
+        """O clique pegou o trecho horizontal da ligação selecionada, na vista por parede?"""
+        if (self.vista is None or self.sel is None or self.origem is not None or self.transf is None
+                or self.sel.meio != "parede" or self._elemento_na_tela(s) is not None):
+            return False
+        return any(abs(p[1] - q[1]) < 3 and abs(p[0] - q[0]) > 10 and m.projetar_no_segmento(s, p, q)[2] <= TOL_LIGACAO
+                   for p, q in self._trechos_na_tela(self.sel))
+
+    def arrastar_altura(self, y):
+        """Leva o trecho horizontal para a altura do mouse, de 5 em 5 cm."""
+        h = round(self.transf.para_planta((0.0, y))[1] / PASSO_ALTURA) * PASSO_ALTURA
+        h = max(PASSO_ALTURA, min(self.vista.pe_direito - PASSO_ALTURA, h))
+        if self.sel.medida is not None and abs(self.sel.medida - h) < 1e-6:
+            return
+        self.sel.medida = h
+        self.tb_medida.Text = _fmt(h)
+        self._atualizar()
+        self._status(self.sel.erro or u"")
 
     def zoom(self, s, fator):
         """Zoom mantendo parado o ponto sob o cursor."""
@@ -423,6 +557,12 @@ class JanelaConduites(forms.WPFWindow):
         self.canvas.CaptureMouse()
 
     def canvas_move(self, sender, e):
+        if self._arrasto_altura is not None and self.transf is not None:
+            y = e.GetPosition(self.canvas).Y
+            if self._arrasto_altura is True or abs(y - self._arrasto_altura) >= 4:
+                self._arrasto_altura = True  # passou do clique simples
+                self.arrastar_altura(y)
+            return
         if self._arrasto is None or self.transf is None:
             return
         p = e.GetPosition(self.canvas)
@@ -455,7 +595,49 @@ class JanelaConduites(forms.WPFWindow):
             return
         self.origem = None
         self.transf = None
+        self.vista = None
+        self._carregando = True
+        self.ambientes = [a for a in self.dados.base.ambientes if a.nivel_id == self.nivel[0]]
+        self.cb_parede.Items.Clear()
+        self.cb_ambiente.Items.Clear()
+        self.cb_ambiente.Items.Add(u"Planta do pavimento")
+        for a in self.ambientes:
+            self.cb_ambiente.Items.Add(a.rotulo())
+        self.cb_ambiente.SelectedIndex = 0
+        self.cb_parede.IsEnabled = False
+        self._carregando = False
         self._selecionar(None)
+
+    def ambiente_changed(self, sender, e):
+        """Planta do pavimento ou um ambiente (abre na primeira parede)."""
+        if self._carregando:
+            return
+        k = self.cb_ambiente.SelectedIndex
+        self._carregando = True
+        self.cb_parede.Items.Clear()
+        self.segmentos = self.ambientes[k - 1].segmentos() if k > 0 else []
+        for n, (a, b, _) in enumerate(self.segmentos):
+            self.cb_parede.Items.Add(u"Parede {0} ({1} m)".format(n + 1, _fmt(m.distancia(a, b))))
+        self.cb_parede.IsEnabled = k > 0
+        self._carregando = False
+        if self.segmentos:
+            self.cb_parede.SelectedIndex = 0
+        else:
+            self._mudar_vista(None)
+
+    def parede_changed(self, sender, e):
+        k = self.cb_parede.SelectedIndex
+        if self._carregando or k < 0:
+            return
+        amb = self.ambientes[self.cb_ambiente.SelectedIndex - 1]
+        a, b, loop = self.segmentos[k]
+        self._mudar_vista(m.VistaParede(amb, a, b, loop, amb.altura or (self._forro() - self.nivel[2])))
+
+    def _mudar_vista(self, vista):
+        """A origem já clicada continua valendo: dá para ligar pontos de paredes diferentes."""
+        self.vista = vista
+        self._enquadrar()
+        self._desenhar()
 
     def opcao_changed(self, sender, e):
         """Caminho ou diâmetro: vale para a ligação selecionada ou para a próxima."""

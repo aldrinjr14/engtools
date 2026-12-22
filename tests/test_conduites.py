@@ -176,6 +176,43 @@ class TestParede(Base):
         self.assertAlmostEqual(self.ligar(a, b, "parede", None, [porta]).rota.cota, 0.3)
 
 
+class TestVista(Base):
+    def setUp(self):
+        self.sul = m.VistaParede(SALA, (0.0, 0.0), (5.0, 0.0), 0, 2.8)    # vista espelhada: s = 5 - x
+        self.leste = m.VistaParede(SALA, (5.0, 0.0), (5.0, 4.0), 0, 2.8)
+
+    def test_conduite_da_parede_aparece_inteiro(self):
+        lig = self.ligar(caixa(1, 1.0, 0.0, 0.3), caixa(2, 3.0, 0.0, 0.3), "parede", 1.5)
+        trechos = c.na_vista(lig.rota.pontos, self.sul, 0.0)
+        self.assertAlmostEqual(sum(m.distancia(p, q) for p, q in trechos), lig.rota.comprimento)
+        self.assertAlmostEqual(trechos[0][0][0], 4.0)
+        self.assertAlmostEqual(max(h for t in trechos for _, h in t), 1.5)
+
+    def test_vira_o_canto(self):
+        """Cada vista mostra a sua parte, até o canto."""
+        lig = self.ligar(caixa(1, 3.0, 0.0, 0.3), caixa(2, 5.0, 2.0, 0.3, math.pi / 2), "parede")
+        for vista in (self.sul, self.leste):
+            maior = max(m.distancia(p, q) for p, q in c.na_vista(lig.rota.pontos, vista, 0.0))
+            self.assertGreater(maior, 1.9)
+            self.assertLess(maior, 2.05)
+
+    def test_forro_mostra_so_a_subida(self):
+        lig = self.ligar(caixa(1, 1.0, 0.0, 0.3), octogonal(2, 1.0, 2.0), "forro")
+        trechos = c.na_vista(lig.rota.pontos, self.sul, 0.0)
+        self.assertAlmostEqual(m.distancia(*trechos[0]), 2.84 - 0.35)
+        self.assertLess(sum(m.distancia(p, q) for p, q in trechos[1:]), 0.01)
+        self.assertEqual(c.na_vista(lig.rota.pontos, self.leste, 0.0), [])
+
+    def test_altura_relativa_ao_piso(self):
+        trecho = c.na_vista([(1.0, 0.0, 3.3), (1.0, 0.0, 5.0)], self.sul, 3.0)[0]
+        self.assertAlmostEqual(trecho[0][1], 0.3)
+
+    def test_elementos_da_parede(self):
+        self.assertTrue(c.elemento_na_vista(caixa(1, 1.0, 0.0, 0.3), self.sul))
+        self.assertFalse(c.elemento_na_vista(caixa(1, 1.0, 0.0, 0.3), self.leste))
+        self.assertFalse(c.elemento_na_vista(octogonal(1, 1.0, 0.1), self.sul))
+
+
 class TestRigido(Base):
     def test_so_curvas_de_90(self):
         for g in range(0, 360, 15):

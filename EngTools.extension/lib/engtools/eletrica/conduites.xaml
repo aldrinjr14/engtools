@@ -28,13 +28,16 @@
                 <WrapPanel Grid.Row="0" Margin="0,0,0,6">
                     <TextBlock Text="Pavimento:" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <ComboBox x:Name="cb_nivel" Width="180" SelectionChanged="nivel_changed"/>
+                    <TextBlock Text="Vista:" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                    <ComboBox x:Name="cb_ambiente" Width="190" SelectionChanged="ambiente_changed"/>
+                    <ComboBox x:Name="cb_parede" Width="140" Margin="4,0,0,0" SelectionChanged="parede_changed"/>
                     <Button Content="Enquadrar" Width="80" Margin="10,0,0,0" Click="enquadrar_click"/>
-                    <TextBlock Text="Roda do mouse = zoom | botão direito = arrastar a planta" Foreground="Gray"
+                    <TextBlock Text="Roda = zoom | botão direito = mover" Foreground="Gray"
                                VerticalAlignment="Center" Margin="10,0,0,0"/>
                 </WrapPanel>
                 <Border Grid.Row="1" BorderBrush="#CCCCCC" BorderThickness="1">
                     <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
-                            MouseLeftButtonDown="canvas_down" MouseWheel="canvas_wheel" MouseMove="canvas_move"
+                            MouseLeftButtonDown="canvas_down" MouseLeftButtonUp="canvas_up" MouseWheel="canvas_wheel" MouseMove="canvas_move"
                             MouseRightButtonDown="canvas_right_down" MouseRightButtonUp="canvas_right_up"
                             SizeChanged="canvas_size"/>
                 </Border>
@@ -70,7 +73,7 @@
                         <Button Content="Excluir ligação" Width="110" Click="excluir_click"/>
                     </StackPanel>
                     <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,8,0,0"
-                               Text="Clique na origem e depois no destino. Clique numa ligação para ajustá-la. Verde = forro, marrom = piso, azul = parede, vermelho tracejado = sem caminho. Cinza = conduíte já no modelo."/>
+                               Text="Clique na origem e depois no destino. Clique numa ligação para ajustá-la. Na vista de uma parede, arraste o trecho horizontal para mudar a altura. Verde = forro, marrom = piso, azul = parede, vermelho tracejado = sem caminho. Cinza = conduíte já no modelo."/>
                 </StackPanel>
                 <ListBox x:Name="lst_ligacoes" SelectionChanged="ligacao_changed"/>
             </DockPanel>

@@ -25,6 +25,7 @@ DESVIO_COTA = {"forro": (0.10, 0.40), "piso": (0.40, 0.02), "parede": (0.02, 0.0
 PERTO_DA_PAREDE = 0.30    # afastamento máximo entre o elemento e o contorno (m)
 JUNTAR = 0.02             # vértices a menos disso são o mesmo canto (m)
 CUSTO_ABERTURA = 20.0     # atravessar porta ou janela só se não houver outro jeito
+DENTRO_DA_PAREDE = 0.15   # na vista por parede, mostra o conduíte até esta distância dela (m)
 ACIMA_DA_ABERTURA = 0.10  # folga ao passar por cima de porta ou janela (m)
 ANGULO_MAXIMO = 90.5      # as curvas de conduíte vão até 90 graus
 ANGULO_RETO = 0.2         # abaixo disso os dois trechos são um só (graus)
@@ -521,6 +522,42 @@ def aberturas_no_caminho(rota, aberturas, piso):
                 if ao_longo < ab.largura / 2.0 and fora < m.TOLERANCIA_ABERTURA:
                     achadas.append(ab)
     return achadas
+
+
+def na_vista(pontos, vista, piso):
+    """Partes do conduíte que correm na parede da vista (modelo.VistaParede).
+
+    Retorna [((s0, h0), (s1, h1))]: s = posição horizontal na vista, h = altura
+    acima do piso. Um conduíte que só atravessa a parede vira um trecho quase nulo.
+    """
+    trechos = []
+    for p, q in zip(pontos, pontos[1:]):
+        t0, t1 = 0.0, 1.0
+        fora = [(x[0] - vista.a[0]) * vista.normal[0] + (x[1] - vista.a[1]) * vista.normal[1] for x in (p, q)]
+        s = [vista.s_de(p), vista.s_de(q)]
+        for (v0, v1), minimo, maximo in ((fora, -DENTRO_DA_PAREDE, DENTRO_DA_PAREDE),
+                                         (s, -0.01, vista.comp + 0.01)):
+            if abs(v1 - v0) < 1e-9:
+                if not minimo <= v0 <= maximo:
+                    t1 = -1.0
+                continue
+            a, b = sorted(((minimo - v0) / (v1 - v0), (maximo - v0) / (v1 - v0)))
+            t0, t1 = max(t0, a), min(t1, b)
+        if t1 < t0:
+            continue
+        trechos.append(tuple((s[0] + (s[1] - s[0]) * t, p[2] + (q[2] - p[2]) * t - piso) for t in (t0, t1)))
+    return trechos
+
+
+def elemento_na_vista(el, vista):
+    """O elemento está nesta parede?"""
+    if el.tipo == "lum_teto" or (el.ambiente is not None and el.ambiente.id != vista.ambiente.id):
+        return False
+    _, _, d = m.projetar_no_segmento(el.pos[:2], vista.a, vista.b)
+    if d > PERTO_DA_PAREDE:
+        return False
+    r = m.segmento_mais_proximo(vista.ambiente, el.pos[:2])
+    return r[1] == vista.a and r[2] == vista.b
 
 
 def cota_da_ligacao(lig, piso, forro, profundidade):
