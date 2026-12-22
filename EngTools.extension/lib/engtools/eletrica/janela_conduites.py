@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Janela da ferramenta Conduítes (etapa 4a: planta do pavimento e perfil).
+"""Janela da ferramenta Conduítes (planta do pavimento e perfil).
 
 O usuário clica na origem e no destino; o traçado vem de `conduites.py`.
 Nada aqui mexe no modelo: a janela só monta `self.ligacoes`.
@@ -73,9 +73,13 @@ class JanelaConduites(forms.WPFWindow):
         for _, nome in dados.tipos:
             self.cb_tipo.Items.Add(nome)
         nomes = [t[1] for t in dados.tipos]
-        ultimo = cond.get("ultimo_tipo")
-        self.cb_tipo.SelectedIndex = nomes.index(ultimo) if ultimo in nomes else 0
+        # Só repete um tipo que o usuário escolheu; nunca escolhe o primeiro da lista por conta própria.
+        self.so90_por_tipo = dict(cond.get("so_90_por_tipo", {}))
+        escolhido = cond.get("tipo_escolhido")
+        self.cb_tipo.SelectedIndex = nomes.index(escolhido) if escolhido in nomes else -1
         self._listar_diametros(self.diametro_padrao)
+        self._marcar_so90()
+        self._paredes = {}  # nivel_id -> rede de paredes
         self._carregando = False
         if self.niveis:
             # Começa no pavimento com mais elementos.
@@ -83,6 +87,8 @@ class JanelaConduites(forms.WPFWindow):
             self.cb_nivel.SelectedIndex = cheio
         if dados.base.fora_de_ambiente:
             self._status(u"{0} ponto(s) fora de ambientes não aparecem aqui.".format(dados.base.fora_de_ambiente))
+        if self.tipo_id is None:
+            self._status(u"Escolha o tipo de eletroduto à direita antes de criar as ligações.")
 
     # Auxiliares ------------------------------------------------------------
 
@@ -103,7 +109,18 @@ class JanelaConduites(forms.WPFWindow):
 
     @property
     def tipo_id(self):
-        return self.dados.tipos[self.cb_tipo.SelectedIndex][0]
+        k = self.cb_tipo.SelectedIndex
+        return self.dados.tipos[k][0] if k >= 0 else None
+
+    @property
+    def tipo_nome(self):
+        k = self.cb_tipo.SelectedIndex
+        return self.dados.tipos[k][1] if k >= 0 else None
+
+    def _marcar_so90(self):
+        """Marca a opção de 90 graus: a última escolha para o tipo ou um palpite pelo nome."""
+        nome = self.tipo_nome
+        self.ck_90.IsChecked = bool(nome and self.so90_por_tipo.get(nome, c.parece_rigido(nome)))
 
     @property
     def meio(self):
@@ -129,7 +146,12 @@ class JanelaConduites(forms.WPFWindow):
         return min(acima) if acima else z + PE_DIREITO_PADRAO
 
     def _recalcular(self):
-        c.recalcular(self.lista, self.nivel[2], self._forro(), self.profundidade, self.dados.base.aberturas)
+        n = self.nivel[0]
+        if n not in self._paredes:
+            ambientes = [a for a in self.dados.base.ambientes if a.nivel_id == n]
+            self._paredes[n] = c.Paredes(ambientes, self.dados.base.aberturas, self.nivel[2])
+        c.recalcular(self.lista, self.nivel[2], self._forro(), self.profundidade,
+                     self.dados.base.aberturas, self._paredes[n])
 
     def _medida_digitada(self):
         texto = self.tb_medida.Text.strip()
@@ -339,6 +361,10 @@ class JanelaConduites(forms.WPFWindow):
             self.origem = None
             self._selecionar(self._ligacao_na_tela(s))
             return
+        if self.tipo_id is None:
+            self._status(u"Escolha primeiro o tipo de eletroduto, à direita.")
+            self.cb_tipo.Focus()
+            return
         if self.origem is None:
             self.origem = el
             self._status(u"Origem: {0}. Clique no destino (ou de novo na origem para desistir).".format(el.nome))
@@ -353,7 +379,8 @@ class JanelaConduites(forms.WPFWindow):
             self._status(u"Este tipo de conduíte não tem diâmetros disponíveis.")
             return
         diametro, raio = self._diametro()
-        lig = c.Ligacao(self.origem, el, self.meio, self.tipo_id, diametro, raio)
+        lig = c.Ligacao(self.origem, el, self.meio, self.tipo_id, diametro, raio,
+                         so90=bool(self.ck_90.IsChecked))
         self.origem = None
         self.lista.append(lig)
         self._selecionar(lig)
@@ -366,6 +393,7 @@ class JanelaConduites(forms.WPFWindow):
             self.cb_meio.SelectedIndex = c.MEIOS.index(lig.meio)
             self.cb_tipo.SelectedIndex = [t[0] for t in self.dados.tipos].index(lig.tipo_id)
             self._listar_diametros(lig.diametro)
+            self.ck_90.IsChecked = lig.so90
         self.tb_medida.Text = _fmt(lig.medida) if lig is not None and lig.medida is not None else u""
         self._carregando = False
         self._atualizar()
@@ -433,8 +461,11 @@ class JanelaConduites(forms.WPFWindow):
         """Caminho ou diâmetro: vale para a ligação selecionada ou para a próxima."""
         if self._carregando:
             return
+        if self.tipo_nome:
+            self.so90_por_tipo[self.tipo_nome] = bool(self.ck_90.IsChecked)
         lig = self.sel
         if lig is not None:
+            lig.so90 = bool(self.ck_90.IsChecked)
             if lig.meio != self.meio:
                 lig.meio = self.meio
                 lig.medida = None  # altura e profundidade não se misturam
@@ -448,7 +479,9 @@ class JanelaConduites(forms.WPFWindow):
             return
         self._carregando = True
         self._listar_diametros(self.sel.diametro if self.sel is not None else self.diametro_padrao)
+        self._marcar_so90()
         self._carregando = False
+        self._status(u"")
         if self.cb_diametro.SelectedIndex >= 0:
             self.opcao_changed(sender, e)
 

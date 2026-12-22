@@ -48,10 +48,12 @@
             <DockPanel Grid.Column="1" Margin="8,0,0,0">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock x:Name="txt_modo" Text="Próxima ligação" FontWeight="Bold"/>
+                    <TextBlock Text="Tipo de eletroduto (escolha antes de ligar)" Margin="0,6,0,2"/>
+                    <ComboBox x:Name="cb_tipo" SelectionChanged="tipo_changed"/>
+                    <CheckBox x:Name="ck_90" Content="Só curvas de 90° (eletroduto rígido)" Margin="0,6,0,0" Click="opcao_changed"
+                              ToolTip="Marque quando o tipo usa peças de 90°. O traçado vai em esquadro, sem diagonais. Fica salvo para cada tipo."/>
                     <TextBlock Text="Caminho" Margin="0,6,0,2"/>
                     <ComboBox x:Name="cb_meio" SelectionChanged="opcao_changed"/>
-                    <TextBlock Text="Tipo de conduíte" Margin="0,6,0,2"/>
-                    <ComboBox x:Name="cb_tipo" SelectionChanged="tipo_changed"/>
                     <TextBlock Text="Diâmetro" Margin="0,6,0,2"/>
                     <ComboBox x:Name="cb_diametro" SelectionChanged="opcao_changed"/>
                     <TextBlock x:Name="lbl_medida" Text="Altura do trecho horizontal (m)" Margin="0,6,0,2"/>

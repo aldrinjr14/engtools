@@ -23,7 +23,7 @@ No Revit, use **EngTools > Sistema > Atualizar**. O botão compara a versão ins
 | Painel | Botão | Status |
 |--------|-------|--------|
 | Elétrica | Pontos | modo livre: planta e vista por parede (com portas e janelas), cotas clicáveis, edição dos pontos já modelados. Modo NBR 5410: sugere o mínimo de tomadas e luz por ambiente (v0.5.0) |
-| Elétrica | Conduítes | liga dois elementos por forro, piso ou parede: planta do pavimento, perfil da ligação, curvas e conexão com as famílias (v0.6.0) |
+| Elétrica | Conduítes | liga dois elementos por forro, piso ou parede: planta do pavimento, perfil da ligação, curvas e conexão com as famílias; tipo de eletroduto à escolha, com modo só de 90° para os rígidos (v0.6.1) |
 | Sistema | Atualizar | pronto |
 
 ## Estrutura

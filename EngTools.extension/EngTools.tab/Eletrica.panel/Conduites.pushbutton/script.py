@@ -33,7 +33,8 @@ janela.ShowDialog()
 if janela.aprovado:
     try:
         config.salvar_preferencias("eletrica", {"conduite": {
-            "ultimo_tipo": dict(dados.tipos)[janela.tipo_id],
+            "tipo_escolhido": janela.tipo_nome,
+            "so_90_por_tipo": janela.so90_por_tipo,
             "ultimo_diametro": janela._diametro()[0],
         }})
     except Exception:

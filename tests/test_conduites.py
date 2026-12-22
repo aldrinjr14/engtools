@@ -34,9 +34,9 @@ def octogonal(id, x, y, z=2.8):
 
 
 class Base(unittest.TestCase):
-    def ligar(self, a, b, meio, medida=None, aberturas=()):
-        lig = c.Ligacao(a, b, meio, raio=RAIO, medida=medida)
-        c.recalcular([lig], 0.0, FORRO, 0.05, aberturas)
+    def ligar(self, a, b, meio, medida=None, aberturas=(), so90=False, ambientes=(SALA,)):
+        lig = c.Ligacao(a, b, meio, raio=RAIO, medida=medida, so90=so90)
+        c.recalcular([lig], 0.0, FORRO, 0.05, aberturas, c.Paredes(ambientes, aberturas, 0.0))
         return lig
 
     def conferir(self, lig):
@@ -119,17 +119,80 @@ class TestParede(Base):
         self.conferir(lig)
         self.assertAlmostEqual(lig.rota.cota, 1.5)
 
-    def test_paredes_diferentes(self):
-        self.assertIsNotNone(self.ligar(caixa(1, 1.0, 0.0, 0.3), caixa(2, 5.0, 2.0, 0.3), "parede").erro)
+    def na_parede(self, lig, ambientes=(SALA,)):
+        """Todo o caminho fica a menos de 5 cm do contorno, sem cortar pelo ambiente."""
+        for p, q in zip(lig.rota.pontos, lig.rota.pontos[1:]):
+            for k in range(21):
+                x, y = p[0] + (q[0] - p[0]) * k / 20.0, p[1] + (q[1] - p[1]) * k / 20.0
+                self.assertLess(min(m.distancia_ao_contorno(a, (x, y)) for a in ambientes), 0.05)
 
-    def test_atravessa_porta(self):
+    def test_paredes_diferentes_vira_no_canto(self):
+        lig = self.ligar(caixa(1, 3.0, 0.0, 0.3), caixa(2, 5.0, 2.0, 0.3, math.pi / 2), "parede")
+        self.conferir(lig)
+        self.na_parede(lig)
+        self.assertEqual(lig.rota.curvas, 1)
+        self.assertAlmostEqual(lig.rota.comprimento, 4.0 - 0.06)
+
+    def test_paredes_opostas_e_alturas_diferentes(self):
+        for so90 in (False, True):
+            lig = self.ligar(caixa(1, 4.0, 0.0, 0.3), caixa(2, 4.0, 4.0, 1.1, math.pi), "parede", so90=so90)
+            self.conferir(lig)
+            self.na_parede(lig)
+
+    def test_conectores_dentro_da_parede(self):
+        """Caixa embutida 4 cm: o conduíte segue paralelo, na profundidade da caixa."""
+        a, b = caixa(1, 3.0, 0.0, 0.3), caixa(2, 5.0, 2.0, 0.3, math.pi / 2)
+        for con in a.conectores:
+            con.pos = (con.pos[0], con.pos[1] - 0.04, con.pos[2])
+        for con in b.conectores:
+            con.pos = (con.pos[0] + 0.04, con.pos[1], con.pos[2])
+        lig = self.ligar(a, b, "parede", so90=True)
+        self.conferir(lig)
+        self.assertAlmostEqual(lig.rota.pontos[1][0], 5.04)
+        self.assertAlmostEqual(lig.rota.pontos[1][1], -0.04)
+
+    def test_passa_para_o_ambiente_vizinho(self):
+        coz = m.Ambiente(2, u"Cozinha", u"02", 10, u"T", [[(5.0, 1.0), (8.0, 1.0), (8.0, 4.0), (5.0, 4.0)]], 2.8)
+        b = caixa(2, 7.0, 1.0, 0.3)
+        lig = self.ligar(caixa(1, 3.0, 0.0, 0.3), b, "parede", ambientes=(SALA, coz))
+        self.conferir(lig)
+        self.na_parede(lig, (SALA, coz))
+
+    def test_ambientes_sem_parede_em_comum(self):
+        longe = m.Ambiente(2, u"X", u"02", 10, u"T", [[(9.0, 0.0), (12.0, 0.0), (12.0, 4.0), (9.0, 4.0)]], 2.8)
+        lig = self.ligar(caixa(1, 3.0, 0.0, 0.3), caixa(2, 10.0, 0.0, 0.3), "parede", ambientes=(SALA, longe))
+        self.assertIsNotNone(lig.erro)
+
+    def test_contorna_a_porta(self):
         porta = m.Abertura("porta", (2.0, -0.07), (1.0, 0.0), 0.8, 0.0, 2.1, u"Porta", 0.0)
         a, b = caixa(1, 1.0, 0.0, 0.3), caixa(2, 3.0, 0.0, 0.3)
-        self.assertEqual(len(self.ligar(a, b, "parede", None, [porta]).avisos), 1)
-        self.assertEqual(self.ligar(a, b, "parede", 2.4, [porta]).avisos, [])
+        lig = self.ligar(a, b, "parede", None, [porta])
+        self.conferir(lig)
+        self.assertEqual(lig.avisos, [])
+        self.assertAlmostEqual(lig.rota.cota, 2.2)  # por cima da porta
+        self.assertEqual(len(self.ligar(a, b, "parede", 1.0, [porta]).avisos), 0)  # dá a volta na sala
         self.assertEqual(self.ligar(a, b, "piso", None, [porta]).avisos, [])
         porta.cota = 3.0  # porta do andar de cima não conta
-        self.assertEqual(self.ligar(a, b, "parede", None, [porta]).avisos, [])
+        self.assertAlmostEqual(self.ligar(a, b, "parede", None, [porta]).rota.cota, 0.3)
+
+
+class TestRigido(Base):
+    def test_so_curvas_de_90(self):
+        for g in range(0, 360, 15):
+            x, y = 2.5 + 2 * math.cos(math.radians(g)), 2 + 1.7 * math.sin(math.radians(g))
+            for a, b in ((octogonal(1, 2.5, 2.0), octogonal(2, x, y)),
+                         (caixa(3, x, y, 0.3), octogonal(1, 2.5, 2.0)),
+                         (caixa(3, x, y, 0.3), caixa(4, 2.5, 2.0, 0.3))):
+                for meio in ("forro", "piso"):
+                    if meio == "piso" and "lum_teto" in (a.tipo, b.tipo):
+                        continue
+                    lig = self.ligar(a, b, meio, so90=True)
+                    self.assertIsNone(lig.erro, (g, meio))
+                    self.assertTrue(c.tracado_valido(lig.rota.pontos, RAIO, True))
+
+    def test_palpite_pelo_nome(self):
+        self.assertTrue(c.parece_rigido(u"Conduite com conexões : Eletroduto Rígido Condulete PVC"))
+        self.assertFalse(c.parece_rigido(u"Eletroduto Corrugado Flexível"))
 
 
 class TestConectores(Base):
