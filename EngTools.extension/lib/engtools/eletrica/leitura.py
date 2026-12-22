@@ -16,6 +16,7 @@ from Autodesk.Revit.DB import (
     RevitLinkInstance,
     SpatialElementBoundaryOptions,
     StorageType,
+    XYZ,
 )
 
 from engtools.eletrica import marca
@@ -235,6 +236,11 @@ def _abertura(fi, doc_origem, transformacao, tipo, origem):
     nome = u"{0} : {1}".format(fi.Symbol.FamilyName, fi.Name)
     if origem:
         nome = u"{0} [{1}]".format(nome, origem)
+    cota = None  # z do nível da abertura, já na posição do vínculo
+    nivel = doc_origem.GetElement(fi.LevelId)
+    if nivel is not None:
+        base = XYZ(0, 0, nivel.Elevation)
+        cota = (transformacao.OfPoint(base) if transformacao is not None else base).Z * PES_PARA_M
     return Abertura(
         tipo,
         (centro.X * PES_PARA_M, centro.Y * PES_PARA_M),
@@ -243,6 +249,7 @@ def _abertura(fi, doc_origem, transformacao, tipo, origem):
         max(peitoril or 0.0, 0.0) * PES_PARA_M,
         altura * PES_PARA_M,
         nome,
+        cota,
     )
 
 

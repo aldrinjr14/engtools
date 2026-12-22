@@ -74,7 +74,8 @@ class Abertura(object):
     da parede. largura, peitoril e altura em metros (peitoril acima do piso).
     """
 
-    def __init__(self, tipo, centro, direcao, largura, peitoril, altura, nome=u""):
+    def __init__(self, tipo, centro, direcao, largura, peitoril, altura, nome=u"", cota=None):
+        self.cota = cota  # z do nível da abertura em metros (None = não informado)
         self.tipo = tipo  # "porta" ou "janela"
         self.centro = centro
         c = math.hypot(direcao[0], direcao[1]) or 1.0

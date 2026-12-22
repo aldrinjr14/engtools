@@ -1,0 +1,77 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EngTools | Elétrica | Conduítes (pré-visualização)"
+        Width="1200" Height="800" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <DockPanel Margin="8">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Cancelar" Width="100" Margin="4,0" Click="cancelar_click"/>
+                <Button Content="Aprovar e modelar" Width="160" Margin="4,0" FontWeight="Bold" Click="aprovar_click"/>
+            </StackPanel>
+            <TextBlock x:Name="txt_status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#B04000"/>
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="300"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Planta do pavimento e perfil da ligação -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="190"/>
+                </Grid.RowDefinitions>
+                <WrapPanel Grid.Row="0" Margin="0,0,0,6">
+                    <TextBlock Text="Pavimento:" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="cb_nivel" Width="180" SelectionChanged="nivel_changed"/>
+                    <Button Content="Enquadrar" Width="80" Margin="10,0,0,0" Click="enquadrar_click"/>
+                    <TextBlock Text="Roda do mouse = zoom | botão direito = arrastar a planta" Foreground="Gray"
+                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </WrapPanel>
+                <Border Grid.Row="1" BorderBrush="#CCCCCC" BorderThickness="1">
+                    <Canvas x:Name="canvas" Background="White" ClipToBounds="True"
+                            MouseLeftButtonDown="canvas_down" MouseWheel="canvas_wheel" MouseMove="canvas_move"
+                            MouseRightButtonDown="canvas_right_down" MouseRightButtonUp="canvas_right_up"
+                            SizeChanged="canvas_size"/>
+                </Border>
+                <TextBlock Grid.Row="2" Margin="0,6,0,2" x:Name="txt_perfil" Text="Perfil da ligação" FontWeight="Bold"/>
+                <Border Grid.Row="3" BorderBrush="#CCCCCC" BorderThickness="1">
+                    <Canvas x:Name="canvas_perfil" Background="White" ClipToBounds="True" SizeChanged="perfil_size"/>
+                </Border>
+            </Grid>
+
+            <!-- Ligações -->
+            <DockPanel Grid.Column="1" Margin="8,0,0,0">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock x:Name="txt_modo" Text="Próxima ligação" FontWeight="Bold"/>
+                    <TextBlock Text="Caminho" Margin="0,6,0,2"/>
+                    <ComboBox x:Name="cb_meio" SelectionChanged="opcao_changed"/>
+                    <TextBlock Text="Tipo de conduíte" Margin="0,6,0,2"/>
+                    <ComboBox x:Name="cb_tipo" SelectionChanged="tipo_changed"/>
+                    <TextBlock Text="Diâmetro" Margin="0,6,0,2"/>
+                    <ComboBox x:Name="cb_diametro" SelectionChanged="opcao_changed"/>
+                    <TextBlock x:Name="lbl_medida" Text="Altura do trecho horizontal (m)" Margin="0,6,0,2"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Aplicar" Width="70" Margin="6,0,0,0" Click="medida_click"/>
+                        <TextBox x:Name="tb_medida" ToolTip="Vazio = automático"/>
+                    </DockPanel>
+                    <TextBlock Text="Ligações" FontWeight="Bold" Margin="0,14,0,4"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <TextBlock x:Name="txt_info" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Nova ligação" Width="110" Margin="0,0,6,0" Click="nova_click"/>
+                        <Button Content="Excluir ligação" Width="110" Click="excluir_click"/>
+                    </StackPanel>
+                    <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="Clique na origem e depois no destino. Clique numa ligação para ajustá-la. Verde = forro, marrom = piso, azul = parede, vermelho tracejado = sem caminho. Cinza = conduíte já no modelo."/>
+                </StackPanel>
+                <ListBox x:Name="lst_ligacoes" SelectionChanged="ligacao_changed"/>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>
